@@ -21,11 +21,12 @@ export default async function Home() {
         <div className="login-features">
           <span>Catalog &amp; stock</span><span>Transfers</span><span>Sales &amp; collections</span>
         </div>
-        <small>Stockline Distribution</small>
+        <small>Cosmo Stock Management · COSMOSL</small>
       </div>
       <div className="login-panel">
         <section className="card login-card">
-          <span className="login-lock" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="6" y="10" width="12" height="10" rx="2"/><path d="M9 10V7a3 3 0 0 1 6 0v3m-3 4v3"/></svg></span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/cosmo-logo.png" alt="COSMOSL" width={84} height={84} className="login-brand-logo" />
           <h1>Sign in</h1>
           <p>Enter your admin account to open the web dashboard.</p>
           <SignInForm />

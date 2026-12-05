@@ -1,6 +1,7 @@
 package com.stockline.fieldsales.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +20,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -45,8 +45,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.stockline.fieldsales.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -100,25 +104,28 @@ fun SignInScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .background(StocklineColors.LimeAccent, RoundedCornerShape(10.dp)),
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .padding(3.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Inventory2,
-                                contentDescription = null,
-                                tint = StocklineColors.ForestGreen,
+                            Image(
+                                painter = painterResource(R.drawable.cosmo_icon),
+                                contentDescription = "Cosmo Stock Management logo",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Fit,
                             )
                         }
                         Column {
                             Text(
-                                text = "Stockline",
+                                text = "Cosmo Stock Management",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
                             )
                             Text(
-                                text = "FIELD SALES",
+                                text = "COSMOSL · FIELD SALES",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = StocklineColors.LimeAccent,
                             )

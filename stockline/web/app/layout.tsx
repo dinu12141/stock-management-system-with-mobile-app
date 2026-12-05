@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Stockline Admin",
-  description: "Stockline distribution workspace",
+  title: "Cosmo Stock Management",
+  description: "Cosmo Stock Management — Warehouse and field sales workspace",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

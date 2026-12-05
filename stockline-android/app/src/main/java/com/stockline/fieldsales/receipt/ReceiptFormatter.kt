@@ -20,7 +20,7 @@ object ReceiptFormatter {
         officerName: String,
         isReprint: Boolean = false,
     ): String = buildString {
-        appendLine("STOCKLINE FIELD SALES")
+        appendLine("COSMO STOCK MANAGEMENT")
         if (isReprint) {
             appendLine("*** COPY / REPRINT ***")
         }
@@ -64,7 +64,7 @@ object ReceiptFormatter {
         remainingBalanceCents: Long,
         officerName: String,
     ): String = buildString {
-        appendLine("STOCKLINE CREDIT COLLECTION")
+        appendLine("COSMO STOCK CREDIT COLLECTION")
         appendLine(cleanLine(collection.receiptRef))
         appendLine("Date: ${formatTimestamp(collection.collectedAt)}")
         appendLine("Officer: ${cleanLine(officerName, 23)}")

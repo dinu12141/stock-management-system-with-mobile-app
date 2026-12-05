@@ -18,7 +18,7 @@ export default function OfficerSetupPage() {
     <main className="login-panel officer-password-page">
       <section className="card login-card">
         <h1>Set your password</h1>
-        {state.done ? <p role="status">Password set. Open Stockline Field Sales and sign in with your login ID.</p> : (
+        {state.done ? <p role="status">Password set. Open Cosmo Stock Management mobile app and sign in with your login ID.</p> : (
           <form action={action} className="login-form">
             <p className="hint">Use at least 12 characters.</p>
             <label>New password<input type="password" name="password" autoComplete="new-password" minLength={12} maxLength={128} required /></label>
