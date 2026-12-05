@@ -1,0 +1,188 @@
+package com.stockline.fieldsales.model
+
+import java.math.BigDecimal
+import java.text.NumberFormat
+import java.util.Locale
+
+enum class SyncStatus {
+    PENDING,
+    SYNCED,
+    NEEDS_REVIEW,
+    ;
+
+    companion object {
+        fun fromStorage(value: String?): SyncStatus =
+            entries.firstOrNull { it.name == value } ?: PENDING
+    }
+}
+
+enum class PaymentMethod(val wireValue: String, val label: String) {
+    CASH("cash", "Cash"),
+    CREDIT("credit", "Credit"),
+    ;
+
+    companion object {
+        fun fromWire(value: String?): PaymentMethod =
+            if (value == "credit") CREDIT else CASH
+    }
+}
+
+enum class CollectionMethod(val wireValue: String, val label: String) {
+    CASH("cash", "Cash"),
+    BANK("bank", "Bank transfer"),
+    ;
+
+    companion object {
+        fun fromWire(value: String?): CollectionMethod =
+            if (value == "bank") BANK else CASH
+    }
+}
+
+data class OfficerSession(
+    val officerId: String,
+    val username: String,
+    val displayName: String,
+    val token: String,
+    val expiresAt: String,
+    val route: String,
+    val locationId: String?,
+    val locationName: String,
+    val deviceId: String,
+    val deviceCode: String,
+    val nextReceiptSeq: Int,
+    val lastBootstrapAt: String?,
+    val lastSyncAt: String?,
+    val sessionExpired: Boolean,
+)
+
+data class StockItem(
+    val sku: String,
+    val name: String,
+    val barcode: String?,
+    val category: String?,
+    val packSize: Int,
+    val serverAvailable: Long,
+    val pendingReserved: Long,
+    val priceCents: Int?,
+) {
+    val sellableQuantity: Long
+        get() = (serverAvailable - pendingReserved).coerceAtLeast(0L)
+}
+
+data class CustomerRecord(
+    val id: String,
+    val officerId: String,
+    val shopName: String,
+    val ownerName: String,
+    val area: String,
+    val phone: String,
+    val syncStatus: SyncStatus,
+    val syncError: String?,
+    val createdAt: String,
+)
+
+data class SaleLineRecord(
+    val sku: String,
+    val name: String,
+    val quantity: Int,
+    val priceCents: Int,
+) {
+    val lineTotalCents: Long
+        get() = quantity.toLong() * priceCents.toLong()
+}
+
+data class LocalSaleRecord(
+    val id: String,
+    val officerId: String,
+    val customerId: String,
+    val shopName: String,
+    val shopArea: String,
+    val method: PaymentMethod,
+    val totalCents: Long,
+    val paidCents: Long,
+    val receiptRef: String,
+    val receiptSeq: Int,
+    val occurredAt: String,
+    val postedAt: String?,
+    val syncStatus: SyncStatus,
+    val syncError: String?,
+    val printCount: Int,
+    val lastPrintStatus: String?,
+    val lines: List<SaleLineRecord>,
+    val pendingCollectionCents: Long = 0L,
+    val serverOutstandingCents: Long? = null,
+    val isTransferredRecovery: Boolean = false,
+    val originalSalesperson: String = "",
+    val payments: List<LocalCollectionRecord> = emptyList(),
+) {
+    val effectivePaidCents: Long
+        get() = paidCents + pendingCollectionCents
+
+    val outstandingCents: Long
+        get() = ((serverOutstandingCents ?: (totalCents - paidCents)) - pendingCollectionCents).coerceAtLeast(0L)
+}
+
+data class LocalCollectionRecord(
+    val id: String,
+    val invoiceId: String,
+    val officerId: String,
+    val receiptRef: String,
+    val shopName: String,
+    val amountCents: Long,
+    val method: CollectionMethod,
+    val collectedAt: String,
+    val syncStatus: SyncStatus,
+    val syncError: String?,
+)
+
+data class SyncSummary(
+    val pendingCustomers: Int = 0,
+    val pendingSales: Int = 0,
+    val pendingCollections: Int = 0,
+    val needsReviewCount: Int = 0,
+    val syncedSalesCount: Int = 0,
+    val lastSyncAt: String? = null,
+    val sessionExpired: Boolean = false,
+) {
+    val totalPending: Int
+        get() = pendingCustomers + pendingSales + pendingCollections
+}
+
+data class SavedPrinter(
+    val name: String,
+    val address: String,
+)
+
+object MoneyFormat {
+    const val MONEY_LIMIT_CENTS = 100_000_000_000_000L
+
+    fun formatLkr(cents: Long): String {
+        val number = NumberFormat.getNumberInstance(Locale.US).apply {
+            minimumFractionDigits = 2
+            maximumFractionDigits = 2
+        }.format(cents / 100.0)
+        return "LKR $number"
+    }
+
+    fun parseLkrToCents(input: String): Long? {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) return 0L
+        val decimal = trimmed.toBigDecimalOrNull() ?: return null
+        if (decimal < BigDecimal.ZERO) return null
+        return runCatching { decimal.movePointRight(2).longValueExact() }
+            .getOrNull()
+            ?.takeIf { it <= MONEY_LIMIT_CENTS }
+    }
+}
+
+object CustomerValidator {
+    private val allowedChars = Regex("^\\+?[0-9() .-]+$")
+    private val digitsOnly = Regex("\\D")
+
+    fun isValidPhone(phone: String): Boolean {
+        val trimmed = phone.trim()
+        if (trimmed.isEmpty() || trimmed.length > 100 || !allowedChars.matches(trimmed)) return false
+        val digits = trimmed.replace(digitsOnly, "")
+        return digits.length in 7..15
+    }
+}

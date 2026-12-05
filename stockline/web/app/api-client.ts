@@ -10,7 +10,17 @@ export type Account = {
   role: "admin" | "officer";
 };
 
-export type Officer = Account & { createdAt: string };
+export type Officer = Account & {
+  createdAt: string;
+  route: string | null;
+  stockLocation: string | null;
+  status: "active" | "pending" | "disabled";
+};
+
+export type OfficerSetupOptions = {
+  routes: { id: string; name: string }[];
+  locations: { id: string; name: string }[];
+};
 
 export type Session = {
   token: string;
@@ -28,20 +38,21 @@ export class ApiError extends Error {
 
 export async function apiRequest<T>(
   path: string,
-  { method = "GET", body, token }: { method?: string; body?: unknown; token?: string } = {},
+  { method = "GET", body, token, timeout = 6000 }: { method?: string; body?: unknown; token?: string; timeout?: number } = {},
 ): Promise<T> {
   const baseUrl = process.env.STOCKLINE_API_URL ?? "http://127.0.0.1:4000";
   let response: Response;
+  const fileBody = body instanceof FormData;
   try {
     response = await fetch(new URL(`/v1/${path}`, baseUrl), {
       method,
       cache: "no-store",
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(timeout),
       headers: {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(body && !fileBody ? { "Content-Type": "application/json" } : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: fileBody ? body : body ? JSON.stringify(body) : undefined,
     });
   } catch {
     throw new ApiError(503, "Could not connect to Stockline. Try again shortly.");

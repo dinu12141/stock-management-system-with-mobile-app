@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
@@ -8,27 +9,48 @@ import { hashPassword, normalizeUsername, readPassword } from './credentials';
 @Injectable()
 export class DatabaseService implements OnApplicationShutdown {
   readonly pool: Pool;
+  private initPromise?: Promise<void>;
 
   constructor() {
     const connectionString = process.env.DATABASE_URL;
     if (!connectionString) throw new Error('DATABASE_URL is required.');
-    this.pool = new Pool({ connectionString, connectionTimeoutMillis: 5000 });
+    const isLocal = /localhost|127\.0\.0\.1|\[::1\]/i.test(connectionString);
+    this.pool = new Pool({
+      connectionString,
+      connectionTimeoutMillis: 10000,
+      max: process.env.VERCEL ? 5 : 10,
+      ssl: isLocal ? undefined : { rejectUnauthorized: false },
+    });
     const logger = new Logger(DatabaseService.name);
     this.pool.on('error', (error) => logger.error('Idle PostgreSQL connection failed.', error.stack));
   }
 
-  async initialize() {
+  initialize(): Promise<void> {
+    if (!this.initPromise) {
+      this.initPromise = this.runInitialize().catch((error) => {
+        this.initPromise = undefined;
+        throw error;
+      });
+    }
+    return this.initPromise;
+  }
+
+  private async runInitialize() {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(20261130, 1)');
       await client.query('CREATE TABLE IF NOT EXISTS stockline_migrations (version text PRIMARY KEY)');
-      const migration = '001_accounts';
-      const applied = await client.query('SELECT 1 FROM stockline_migrations WHERE version = $1', [migration]);
-      if (applied.rowCount === 0) {
-        const sql = await readFile(join(__dirname, '..', 'migrations', `${migration}.sql`), 'utf8');
-        await client.query(sql);
-        await client.query('INSERT INTO stockline_migrations (version) VALUES ($1)', [migration]);
+      for (const migration of ['001_accounts', '002_stock_transfers', '003_officer_setup', '004_stock_postings', '005_catalog_imports', '006_customers', '007_sales', '008_mobile_offline_sync', '009_credit_recovery']) {
+        const applied = await client.query('SELECT 1 FROM stockline_migrations WHERE version = $1', [migration]);
+        if (applied.rowCount === 0) {
+          const fromDist = join(__dirname, '..', 'migrations', `${migration}.sql`);
+          const fromCwd = join(process.cwd(), 'migrations', `${migration}.sql`);
+          const migrationPath = existsSync(fromDist) ? fromDist : fromCwd;
+          const sql = await readFile(migrationPath, 'utf8');
+          await client.query(sql);
+          await client.query('INSERT INTO stockline_migrations (version) VALUES ($1)', [migration]);
+        }
       }
 
       const admin = await client.query("SELECT 1 FROM accounts WHERE role = 'admin' LIMIT 1");

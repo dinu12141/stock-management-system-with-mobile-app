@@ -1,0 +1,117 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import { postStock } from "./actions";
+
+export type StockProduct = { sku: string; name: string; packSize: number; available: number };
+export type StockDestination = { id: string; name: string; detail?: string };
+type Row = { id: number; sku: string; quantity: string; unit: "piece" | "carton" };
+
+const emptyRow = (id: number): Row => ({ id, sku: "", quantity: "", unit: "carton" });
+const pieces = (quantity: number) => `${quantity.toLocaleString("en-LK")} pcs`;
+
+export function StockPostingForm({ id, products, destinations, transfer = false }: {
+  id: string;
+  products: StockProduct[];
+  destinations: StockDestination[];
+  transfer?: boolean;
+}) {
+  const [state, action, pending] = useActionState(postStock, { error: "" });
+  const [rows, setRows] = useState([emptyRow(1)]);
+  const [nextRow, setNextRow] = useState(2);
+  const [destination, setDestination] = useState(transfer ? "" : "warehouse");
+  const [reason, setReason] = useState("opening");
+  const [note, setNote] = useState("");
+  const selected = destinations.find((option) => option.id === destination);
+  const review = rows.map((row) => {
+    const product = products.find(({ sku }) => sku === row.sku);
+    const quantity = Number(row.quantity);
+    const units = quantity * (row.unit === "carton" ? product?.packSize ?? 0 : 1);
+    return { row, product, units, valid: product && Number.isInteger(units) && units > 0 &&
+      units <= 2147483647 && (!transfer || units <= product.available) };
+  });
+  const skuCount = new Set(rows.map(({ sku }) => sku).filter(Boolean)).size;
+  const total = review.reduce((sum, row) => sum + row.units, 0);
+  const valid = (!transfer && destination === "warehouse" || selected) &&
+    skuCount === rows.length && review.every((row) => row.valid);
+
+  function updateRow(id: number, changes: Partial<Row>) {
+    setRows((previous) => previous.map((row) => row.id === id ? { ...row, ...changes } : row));
+  }
+
+  return (
+    <form action={action} className="transfer-form">
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="kind" value={transfer ? "transfer" : reason} />
+      <input type="hidden" name="destination" value={destination === "warehouse" ? "" : destination} />
+      <fieldset className="stock-posting-fields" disabled={pending}>
+        <div className="transfer-header">
+          <section className="card">
+            <h2>{transfer ? "New transfer" : "Stock entry"}</h2>
+            <p className="hint">{transfer ? "Select the destination, then review the quantities." : "Every posting records the user, time, reason and quantity."}</p>
+            <div className="form-grid">
+              {transfer && <label>Source<input readOnly value="Main Warehouse" /></label>}
+              <label>{transfer ? "Sales officer / van" : "Stock location"}
+                <select value={destination} required onChange={(event) => setDestination(event.target.value)}>
+                  {transfer ? <option value="">Choose an officer and van</option> : <option value="warehouse">Main Warehouse</option>}
+                  {destinations.map((option) => <option value={option.id} key={option.id}>
+                    {option.detail ? `${option.name} · ${option.detail}` : option.name}
+                  </option>)}
+                </select>
+              </label>
+              {!transfer && <label>Reason
+                <select value={reason} onChange={(event) => setReason(event.target.value)}>
+                  <option value="opening">Opening balance</option><option value="addition">Direct stock addition</option>
+                </select>
+              </label>}
+            </div>
+            <label>{transfer ? "Note" : "Reference / note"}<input name="note" value={note} maxLength={250} onChange={(event) => setNote(event.target.value)} /></label>
+          </section>
+          <section className="card">
+            <h2>{transfer ? "Transfer summary" : "Posting summary"}</h2>
+            <p className="hint">{transfer ? "Posted stock appears in the officer’s My stock." : "Check the location and base units before posting."}</p>
+            <dl className="transfer-summary">
+              {transfer && <div><dt>From</dt><dd>Main Warehouse</dd></div>}
+              <div><dt>{transfer ? "To" : "Destination"}</dt><dd>{selected?.detail ?? selected?.name ?? (transfer ? "Choose a van" : "Main Warehouse")}</dd></div>
+              {!transfer && <div><dt>Items</dt><dd>{skuCount} SKUs</dd></div>}
+              <div><dt>{transfer ? "Total quantity" : "Quantity to add"}</dt><dd>{pieces(total)}</dd></div>
+            </dl>
+          </section>
+        </div>
+        <section className="card transfer-items">
+          <h2>{transfer ? "Transfer items" : "Stock items"}</h2>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Product</th><th>{transfer ? "Available at source" : "SKU"}</th><th>Quantity</th><th>{transfer ? "Pack size" : "Unit"}</th><th>{transfer ? "Move qty" : "Base units"}</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <tbody>{review.map(({ row, product, units }, index) => (
+                <tr key={row.id}>
+                  <td><select name="sku" aria-label={`Product ${index + 1}`} required value={row.sku} onChange={(event) => updateRow(row.id, { sku: event.target.value })}>
+                    <option value="">Choose a product</option>
+                    {products.map((option) => <option key={option.sku} value={option.sku} disabled={rows.some((other) => other.id !== row.id && other.sku === option.sku)}>{option.name} · {option.sku}</option>)}
+                  </select></td>
+                  <td>{product ? (transfer ? pieces(product.available) : product.sku) : "—"}</td>
+                  <td><input name="quantity" aria-label={`Quantity ${index + 1}`} type="number" required min={1} step={1} value={row.quantity} onChange={(event) => updateRow(row.id, { quantity: event.target.value })} /></td>
+                  <td><select name="unit" aria-label={`Unit ${index + 1}`} value={row.unit} onChange={(event) => updateRow(row.id, { unit: event.target.value === "piece" ? "piece" : "carton" })}>
+                    <option value="carton">Carton{product && ` × ${product.packSize}`}</option><option value="piece">Piece</option>
+                  </select></td>
+                  <td>{pieces(units)}{transfer && product && units > product.available && <span className="stock-line-error">Exceeds available stock</span>}</td>
+                  <td>{rows.length > 1 && <button type="button" className="secondary" aria-label={`Remove item ${index + 1}`} onClick={() => setRows(rows.filter((item) => item.id !== row.id))}>×</button>}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </section>
+        {state.error && <p className="form-message error" role="alert">{state.error}</p>}
+        {!products.length && <p className="hint">No catalog products are available.</p>}
+        {transfer && !destinations.length && <p className="hint">Assign a van to a sales officer before posting a transfer.</p>}
+        <div className="stock-posting-controls">
+          <button className="secondary" type="button" disabled={rows.length >= 50 || rows.length >= products.length} onClick={() => {
+            setRows([...rows, emptyRow(nextRow)]);
+            setNextRow(nextRow + 1);
+          }}>＋ Add item</button>
+          <button className="primary" type="submit" disabled={pending || !valid}>{pending ? "Posting…" : transfer ? "Post transfer" : "Post stock"}</button>
+        </div>
+      </fieldset>
+    </form>
+  );
+}

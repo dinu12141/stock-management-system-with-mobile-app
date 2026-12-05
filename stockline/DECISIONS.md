@@ -9,6 +9,8 @@
 | Offline billing | An officer must be able to confirm a sale and print a receipt with no signal. The plan uses a durable local sale followed by backend synchronization. Online confirmations wait for the successful server commit before printing. |
 | Project workflow | Use an agentic SDLC. Keep technical documentation and code in English. Build in small integrated phases and report verification, mocks and hardware dependencies. |
 | Implementation approval | The user explicitly approved the implementation plan on 2026-11-30. Local repo setup and phased development are authorized. The cloud provider and staging deployment destination are open. |
+| Online billing defaults | The user delegated implementation choices. Use one admin-set LKR price per SKU, validated by the API and snapshotted on the invoice. Admins post later collections and returns. Returns go to the original van, with sellable and damaged stock tracked separately. Refunds apply only for the amount exceeding the outstanding balance. Reports use Asia/Colombo posting dates. |
+| Catalog imports | A matching SKU updates the name and any supplied barcode or category. Imported updates preserve pack size, selling price and stock. Add stock records inventory separately. |
 
 ## Open rules
 

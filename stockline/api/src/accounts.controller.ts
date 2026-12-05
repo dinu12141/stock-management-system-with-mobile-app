@@ -23,6 +23,12 @@ export class AuthController {
   signOut(@Headers('authorization') authorization?: string) {
     return this.accounts.signOut(authorization);
   }
+
+  @Post('officer-setup')
+  @HttpCode(204)
+  completeSetup(@Body() body: { token?: unknown; password?: unknown }) {
+    return this.accounts.completeSetup(body);
+  }
 }
 
 @Controller('officers')
@@ -43,6 +49,23 @@ export class OfficersController {
   ) {
     await this.requireAdmin(authorization);
     return this.accounts.createOfficer(body);
+  }
+
+  @Get('setup-options')
+  @Header('Cache-Control', 'no-store')
+  async setupOptions(@Headers('authorization') authorization?: string) {
+    await this.requireAdmin(authorization);
+    return this.accounts.setupOptions();
+  }
+
+  @Post('invitations')
+  @Header('Cache-Control', 'no-store')
+  async invite(
+    @Headers('authorization') authorization: string | undefined,
+    @Body() body: Parameters<AccountsService['inviteOfficer']>[0],
+  ) {
+    await this.requireAdmin(authorization);
+    return this.accounts.inviteOfficer(body);
   }
 
   private async requireAdmin(authorization?: string) {

@@ -6,11 +6,11 @@ Stockline is a stock management and field sales platform with a browser-based We
 
 | Area | Available now |
 | --- | --- |
-| Web Admin | Admin sign-in and sign-out, sales officer account creation, and officer search |
-| Shared API | PostgreSQL-backed accounts and sessions, role checks, and a database health endpoint |
-| Android | Kotlin and Jetpack Compose project with a debug APK that sends a sample receipt to a paired Bluetooth Classic ESC/POS printer |
+| Web Admin | Admin sign-in, overview, officer onboarding, catalog imports, stock postings and transfers, customers, sales, collections, returns, and sales reports |
+| Shared API | PostgreSQL-backed sessions, assigned stock, customer registration, atomic invoicing, payments, returns, and reporting |
+| Android | Kotlin and Jetpack Compose officer sign-in, assigned stock, online field sales, and Bluetooth Classic ESC/POS receipts |
 
-Warehouse stock transfers, Android officer sign-in, invoicing, offline sale sync, and production releases are upcoming. The sample receipt build and unit test passed. Verification with the target phone and printer is pending.
+Offline sale confirmation and synchronization, production releases and verification with the target phone and printer are upcoming.
 
 ## Repository layout
 
@@ -31,7 +31,7 @@ Use Node.js 24, npm, and a PostgreSQL database for the Web Admin and API. The co
    Copy-Item stockline/api/.env.example stockline/api/.env
    ```
 
-2. Start the API in one terminal. The first startup applies the account migration and creates the initial admin. The API listens on port 4000.
+2. Start the API in one terminal. Startup applies migrations and creates the initial admin for a new database. The API listens on port 4000.
 
    ```powershell
    cd stockline/api
@@ -49,7 +49,7 @@ Use Node.js 24, npm, and a PostgreSQL database for the Web Admin and API. The co
 
 Open [Web Admin](http://localhost:3000/), sign in as an administrator, and use **Sales officers → Create officer**. See the [Web Admin and API guide](stockline/README.md) for configuration and build commands.
 
-## Build the Android printer test
+## Build the Android app
 
 Use JDK 17, Android SDK Platform 36, and Build Tools 35.0.0. Set `ANDROID_HOME` or open the Android project in Android Studio.
 
@@ -58,7 +58,7 @@ cd stockline-android
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
 ```
 
-The debug APK is generated at `stockline-android/app/build/outputs/apk/debug/app-debug.apk`. See the [Android guide](stockline-android/README.md) for installation and offline printer testing.
+The debug APK is generated at `stockline-android/app/build/outputs/apk/debug/app-debug.apk`. See the [Android guide](stockline-android/README.md) for installation and printer testing, and the [OpenAPI contract](stockline/api/openapi.yaml) for the shared mobile endpoints.
 
 ## Project documentation
 

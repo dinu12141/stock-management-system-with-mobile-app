@@ -1,0 +1,252 @@
+import { randomUUID } from 'node:crypto';
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, Post, Query } from '@nestjs/common';
+import { AccountsService } from './accounts.service';
+import { DatabaseService } from './database.service';
+
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+const maxUnits = 2147483647;
+
+@Controller()
+export class StockController {
+  constructor(private readonly accounts: AccountsService, private readonly database: DatabaseService) {}
+
+  @Get('overview')
+  @Header('Cache-Control', 'no-store')
+  async overview(@Headers('authorization') authorization?: string) {
+    await this.requireRole('admin', authorization);
+    const { rows: [summary] } = await this.database.pool.query(`
+      SELECT count(*)::integer AS "activeSkus",
+        count(*) FILTER (WHERE available = 0)::integer AS "warehouseEmpty"
+      FROM warehouse_products
+    `);
+    return summary;
+  }
+
+  @Get('stock')
+  @Header('Cache-Control', 'no-store')
+  async catalog(
+    @Headers('authorization') authorization: string | undefined,
+    @Query('q') q?: string, @Query('page') page?: string,
+    @Query('category') category?: string, @Query('location') location?: string,
+  ) {
+    await this.requireRole('admin', authorization);
+    const search = typeof q === 'string' ? q.trim().slice(0, 100) : '';
+    const pageNumber = Math.min(10000, Math.max(1, Math.trunc(Number(page)) || 1));
+    const { rows } = await this.database.pool.query(`
+      SELECT p.sku, p.name, p.barcode, p.category, p.pack_size AS "packSize", p.available, p.price_cents AS "priceCents",
+        (COALESCE((SELECT sum(b.available) FROM field_stock_balances b WHERE b.sku = p.sku), 0) +
+         COALESCE((SELECT sum(t.quantity) FROM stock_transfers t WHERE t.sku = p.sku), 0) -
+         COALESCE((SELECT sum(i.legacy_units) FROM invoice_lines i WHERE i.sku = p.sku AND i.legacy_units > 0), 0))::text AS "fieldStock",
+        count(*) OVER()::text AS total
+      FROM warehouse_products p
+      WHERE ($1 = '' OR strpos(lower(p.name), lower($1)) > 0 OR strpos(lower(p.sku), lower($1)) > 0
+         OR strpos(COALESCE(p.barcode, ''), $1) > 0)
+        AND ($3 = '' OR p.category = $3)
+        AND ($4 = '' OR ($4 = 'warehouse' AND p.available > 0) OR EXISTS (
+          SELECT 1 FROM field_stock_balances b WHERE b.sku = p.sku AND b.location_id = $4 AND b.available > 0
+        ))
+      ORDER BY p.name, p.sku LIMIT 25 OFFSET $2
+    `, [search, (pageNumber - 1) * 25,
+      typeof category === 'string' ? category.slice(0, 100) : '',
+      typeof location === 'string' ? location.slice(0, 100) : '']);
+    return { products: rows, total: Number(rows[0]?.total ?? 0), page: pageNumber };
+  }
+
+  @Get('stock/options')
+  @Header('Cache-Control', 'no-store')
+  async stockOptions(@Headers('authorization') authorization?: string) {
+    await this.requireRole('admin', authorization);
+    const [locations, categories] = await Promise.all([
+      this.database.pool.query('SELECT id, name FROM field_stock_locations ORDER BY name'),
+      this.database.pool.query<{ category: string }>('SELECT DISTINCT category FROM warehouse_products WHERE category IS NOT NULL ORDER BY category'),
+    ]);
+    return { locations: locations.rows, categories: categories.rows.map(({ category }) => category) };
+  }
+
+  @Post('stock/postings')
+  async postStock(@Headers('authorization') authorization: string | undefined, @Body() input: unknown) {
+    const admin = await this.requireRole('admin', authorization);
+    const body = input as { id?: unknown; kind?: unknown; note?: unknown; destination?: unknown; lines?: unknown } | null;
+    const { id, kind, note, destination, lines } = body ?? {};
+    if (typeof id !== 'string' || !uuid.test(id) ||
+        (kind !== 'opening' && kind !== 'addition' && kind !== 'transfer') ||
+        typeof destination !== 'string' || destination.length > 100 || destination.includes('\0') ||
+        typeof note !== 'string' || note.length > 250 || note.includes('\0') ||
+        !Array.isArray(lines) || !lines.length || lines.length > 50) {
+      throw new BadRequestException('Choose a destination and enter up to 50 stock items.');
+    }
+    const items = lines.map((line) => {
+      const { sku, quantity, unit } = line ?? {};
+      if (typeof sku !== 'string' || !sku || sku.length > 100 || sku.includes('\0') ||
+          typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 1 || quantity > maxUnits ||
+          (unit !== 'carton' && unit !== 'piece')) {
+        throw new BadRequestException('Enter a valid product, quantity and unit for each item.');
+      }
+      return { sku, quantity, unit };
+    }).sort((left, right) => left.sku < right.sku ? -1 : left.sku > right.sku ? 1 : 0);
+    if (new Set(items.map(({ sku }) => sku)).size !== items.length) {
+      throw new BadRequestException('Use one line per product.');
+    }
+    const request = JSON.stringify({ kind, destination, note, items });
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [id.toLowerCase()]);
+      const existing = await client.query('SELECT admin_id = $2 AND request = $3::jsonb AS match FROM stock_postings WHERE id = $1', [id, admin.id, request]);
+      if (existing.rowCount) {
+        if (!existing.rows[0].match) throw new ConflictException('This stock posting reference has already been used.');
+        await client.query('COMMIT');
+        return { id };
+      }
+
+      let location: string | null = null;
+      let officer: string | null = null;
+      if (kind === 'transfer') {
+        if (!uuid.test(destination)) throw new BadRequestException('Choose a sales officer with an assigned van.');
+        const result = await client.query(`SELECT stock_location_id FROM accounts
+          WHERE id = $1 AND role = 'officer' AND disabled_at IS NULL AND stock_location_id IS NOT NULL FOR UPDATE`, [destination]);
+        if (!result.rowCount) throw new BadRequestException('Choose a sales officer with an assigned van.');
+        location = result.rows[0].stock_location_id;
+        officer = destination;
+      } else if (destination) {
+        const result = await client.query('SELECT id FROM field_stock_locations WHERE id = $1', [destination]);
+        if (!result.rowCount) throw new BadRequestException('Choose an existing stock location.');
+        location = destination;
+      }
+      await client.query(
+        'INSERT INTO stock_postings (id, admin_id, location_id, officer_id, kind, note, request) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+        [id, admin.id, location, officer, kind, note, request],
+      );
+      for (const item of items) {
+        const { rows: [product] } = await client.query('SELECT pack_size FROM warehouse_products WHERE sku = $1 FOR UPDATE', [item.sku]);
+        if (!product) throw new BadRequestException('A selected product no longer exists.');
+        const units = item.quantity * (item.unit === 'carton' ? product.pack_size : 1);
+        if (units > maxUnits) throw new BadRequestException('The number of pieces exceeds the supported quantity.');
+        if (kind === 'transfer') {
+          const result = await client.query(
+            'UPDATE warehouse_products SET available = available - $2 WHERE sku = $1 AND available >= $2', [item.sku, units],
+          );
+          if (!result.rowCount) throw new ConflictException(`Insufficient warehouse stock for ${item.sku}.`);
+        }
+        if (location) {
+          await client.query(`INSERT INTO field_stock_balances (location_id, sku, available) VALUES ($1, $2, $3)
+            ON CONFLICT (location_id, sku) DO UPDATE SET available = field_stock_balances.available + EXCLUDED.available`,
+          [location, item.sku, units]);
+        } else {
+          const result = await client.query(
+            'UPDATE warehouse_products SET available = available + $2 WHERE sku = $1 AND available <= $3',
+            [item.sku, units, maxUnits - units],
+          );
+          if (!result.rowCount) throw new ConflictException(`Warehouse stock limit reached for ${item.sku}.`);
+        }
+        await client.query('INSERT INTO stock_posting_lines VALUES ($1, $2, $3)', [id, item.sku, units]);
+      }
+      await client.query('COMMIT');
+      return { id };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  @Get('transfers')
+  @Header('Cache-Control', 'no-store')
+  async transfers(@Headers('authorization') authorization?: string) {
+    await this.requireRole('admin', authorization);
+    const [products, latest] = await Promise.all([
+      this.database.pool.query('SELECT sku, name, pack_size AS "packSize", available FROM warehouse_products ORDER BY name'),
+      this.database.pool.query(`
+        SELECT * FROM (
+          SELECT t.id, a.display_name AS officer, NULL::text AS location, p.name AS product,
+            t.quantity::float8 AS quantity, t.posted_at AS "postedAt"
+          FROM stock_transfers t JOIN accounts a ON a.id = t.officer_id JOIN warehouse_products p ON p.sku = t.sku
+          UNION ALL
+          SELECT s.id, a.display_name, l.name, NULL::text, sum(i.units)::float8, s.posted_at
+          FROM stock_postings s JOIN stock_posting_lines i ON i.posting_id = s.id
+          JOIN accounts a ON a.id = s.officer_id JOIN field_stock_locations l ON l.id = s.location_id
+          WHERE s.kind = 'transfer' GROUP BY s.id, a.display_name, l.name
+        ) transfers ORDER BY "postedAt" DESC, id DESC LIMIT 1
+      `),
+    ]);
+    return { products: products.rows, latest: latest.rows[0] ?? null };
+  }
+
+  @Post('transfers')
+  async post(
+    @Headers('authorization') authorization: string | undefined,
+    @Body() body?: { officerId?: unknown; sku?: unknown; quantity?: unknown; note?: unknown; id?: unknown },
+  ) {
+    const admin = await this.requireRole('admin', authorization);
+    const { officerId, sku, quantity, note, id = randomUUID() } = body ?? {};
+    const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+    if (typeof officerId !== 'string' || !uuid.test(officerId) || typeof id !== 'string' || !uuid.test(id) ||
+        typeof sku !== 'string' || !sku || sku.length > 100 || typeof quantity !== 'number' ||
+        !Number.isInteger(quantity) || quantity < 1 || quantity > 2147483647 ||
+        typeof note !== 'string' || note.length > 250 || note.includes('\0')) {
+      throw new BadRequestException('Choose an officer and product, and enter a valid quantity and note.');
+    }
+
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [id.toLowerCase()]);
+      const { rows: [existing] } = await client.query(
+        'SELECT officer_id, admin_id, sku, quantity, note FROM stock_transfers WHERE id = $1', [id],
+      );
+      if (existing) {
+        if (existing.officer_id !== officerId.toLowerCase() || existing.admin_id !== admin.id ||
+            existing.sku !== sku || existing.quantity !== quantity || existing.note !== note) {
+          throw new ConflictException('This transfer reference has already been used.');
+        }
+      } else {
+        const officer = await client.query("SELECT id FROM accounts WHERE id = $1 AND role = 'officer'", [officerId]);
+        if (!officer.rowCount) throw new BadRequestException('Choose an existing sales officer.');
+        const changed = await client.query(
+          'UPDATE warehouse_products SET available = available - $2 WHERE sku = $1 AND available >= $2',
+          [sku, quantity],
+        );
+        if (!changed.rowCount) throw new ConflictException('The requested quantity is no longer available.');
+        await client.query(
+          'INSERT INTO stock_transfers (id, officer_id, admin_id, sku, quantity, note) VALUES ($1, $2, $3, $4, $5, $6)',
+          [id, officerId, admin.id, sku, quantity, note],
+        );
+      }
+      await client.query('COMMIT');
+      return { id };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  @Get('mobile/stock')
+  @Header('Cache-Control', 'no-store')
+  async assignedStock(@Headers('authorization') authorization?: string) {
+    const officer = await this.requireRole('officer', authorization);
+    const { rows } = await this.database.pool.query(`
+      WITH quantities AS (
+        SELECT sku, quantity AS units FROM stock_transfers WHERE officer_id = $1
+        UNION ALL
+        SELECT l.sku, -l.legacy_units FROM invoice_lines l
+        JOIN invoices i ON i.id = l.invoice_id WHERE i.officer_id = $1 AND l.legacy_units > 0
+        UNION ALL
+        SELECT b.sku, b.available FROM field_stock_balances b
+        JOIN accounts a ON a.stock_location_id = b.location_id WHERE a.id = $1 AND a.disabled_at IS NULL
+      )
+      SELECT p.sku, p.name, sum(q.units)::text AS quantity, p.price_cents AS "priceCents"
+      FROM quantities q JOIN warehouse_products p ON p.sku = q.sku
+      GROUP BY p.sku, p.name, p.price_cents HAVING sum(q.units) > 0 ORDER BY p.name
+    `, [officer.id]);
+    return rows;
+  }
+
+  private async requireRole(role: 'admin' | 'officer', authorization?: string) {
+    const account = await this.accounts.currentAccount(authorization);
+    if (account.role !== role) throw new ForbiddenException('This operation requires a different account role.');
+    return account;
+  }
+}

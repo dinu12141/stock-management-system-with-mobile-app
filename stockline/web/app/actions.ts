@@ -2,9 +2,14 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { apiRequest, ApiError, requireAdminSession, sessionCookie, type Session } from "./api-client";
 
 type ActionState = { error: string };
+type OfficerInvitation = {
+  officer: { id: string; username: string; displayName: string; route: string; stockLocation: string };
+  token: string;
+};
 
 function errorState(error: unknown): ActionState {
   return { error: error instanceof ApiError ? error.message : "Something went wrong. Try again." };
@@ -33,7 +38,7 @@ export async function signIn(_previous: ActionState, form: FormData): Promise<Ac
     expires: new Date(session.expiresAt),
     path: "/",
   });
-  redirect("/officers");
+  redirect("/overview");
 }
 
 export async function signOut() {
@@ -50,21 +55,143 @@ export async function signOut() {
   redirect("/");
 }
 
-export async function createOfficer(_previous: ActionState, form: FormData): Promise<ActionState> {
+export async function createOfficer(
+  _previous: ActionState & { invitation?: OfficerInvitation },
+  form: FormData,
+): Promise<ActionState & { invitation?: OfficerInvitation }> {
   const { token } = await requireAdminSession();
   try {
-    await apiRequest("officers", {
+    const invitation = await apiRequest<OfficerInvitation>("officers/invitations", {
       method: "POST",
       token,
       body: {
         displayName: form.get("displayName"),
         username: form.get("username"),
-        password: form.get("password"),
+        workEmail: form.get("workEmail"),
+        routeId: form.get("routeId"),
+        stockLocationId: form.get("stockLocationId"),
+      },
+    });
+    return { error: "", invitation };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) redirect("/");
+    return errorState(error);
+  }
+}
+
+export async function completeOfficerSetup(form: FormData): Promise<ActionState & { done?: boolean }> {
+  if (form.get("password") !== form.get("confirmation")) return { error: "The passwords do not match." };
+  try {
+    await apiRequest("auth/officer-setup", {
+      method: "POST",
+      body: { token: form.get("token"), password: form.get("password") },
+    });
+    return { error: "", done: true };
+  } catch (error) {
+    return errorState(error);
+  }
+}
+
+export async function postStock(_previous: ActionState, form: FormData): Promise<ActionState> {
+  const { token } = await requireAdminSession();
+  const kind = form.get("kind");
+  try {
+    const skus = form.getAll("sku");
+    const quantities = form.getAll("quantity");
+    const units = form.getAll("unit");
+    await apiRequest("stock/postings", {
+      method: "POST",
+      token,
+      body: {
+        id: form.get("id"),
+        kind,
+        destination: form.get("destination"),
+        note: form.get("note"),
+        lines: skus.map((sku, index) => ({ sku, quantity: Number(quantities[index]), unit: units[index] })),
       },
     });
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) redirect("/");
     return errorState(error);
   }
-  redirect("/officers?created=1");
+  redirect(kind === "transfer" ? "/transfers" : "/catalog?posted=1");
+}
+
+export async function applyCatalogImport(_previous: ActionState, form: FormData): Promise<ActionState> {
+  const { token } = await requireAdminSession();
+  const id = form.get("id");
+  if (typeof id !== "string" || !/^[\da-f-]{36}$/i.test(id)) return { error: "Validate a file before importing." };
+  let imported: number;
+  try {
+    const result = await apiRequest<{ imported: number }>(`imports/${id}/apply`, {
+      method: "POST", token, timeout: 30_000,
+    });
+    imported = result.imported;
+  } catch (error) {
+    return errorState(error);
+  }
+  redirect(`/catalog?imported=${imported}`);
+}
+
+function enteredCents(value: FormDataEntryValue | null) {
+  if (typeof value !== "string" || !/^\d{1,12}(\.\d{1,2})?$/.test(value.trim())) return null;
+  const [whole, fractional = ""] = value.trim().split(".");
+  return Number(whole) * 100 + Number(fractional.padEnd(2, "0"));
+}
+
+export async function setProductPrice(_previous: ActionState, form: FormData): Promise<ActionState & { saved?: boolean }> {
+  const { token } = await requireAdminSession();
+  const sku = form.get("sku");
+  const priceCents = enteredCents(form.get("price"));
+  if (typeof sku !== "string" || !priceCents) return { error: "Enter a positive LKR price." };
+  try {
+    await apiRequest(`products/${encodeURIComponent(sku)}/price`, { method: "POST", token, body: { priceCents } });
+    revalidatePath("/catalog");
+    return { error: "", saved: true };
+  } catch (error) {
+    return errorState(error);
+  }
+}
+
+export async function postInvoiceAdjustment(
+  _previous: ActionState, form: FormData,
+): Promise<ActionState> {
+  const { token } = await requireAdminSession();
+  const invoice = form.get("invoice");
+  const kind = form.get("kind");
+  if (typeof invoice !== "string" || !/^[a-f0-9-]{36}$/i.test(invoice) ||
+    (kind !== "collections" && kind !== "returns")) return { error: "Choose the original invoice." };
+  const quantities = form.getAll("quantity");
+  const conditions = form.getAll("condition");
+  const collectedDate = form.get("collectedDate");
+  const todayColombo = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Colombo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const collectedAt = typeof collectedDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(collectedDate)
+    ? (collectedDate === todayColombo ? new Date().toISOString() : `${collectedDate}T12:00:00+05:30`)
+    : new Date().toISOString();
+  const body = kind === "collections"
+    ? { id: form.get("id"), amountCents: enteredCents(form.get("amount")), method: form.get("method"), collectedAt }
+    : { id: form.get("id"), note: form.get("note"), lines: form.getAll("sku").map((sku, index) =>
+        ({ sku, quantity: Number(quantities[index]), condition: conditions[index] })).filter((line) => line.quantity !== 0) };
+  try {
+    await apiRequest(`sales/${invoice}/${kind}`, { method: "POST", token, body });
+  } catch (error) {
+    return errorState(error);
+  }
+  redirect(`/sales?invoice=${invoice}&posted=${kind}`);
+}
+
+export async function assignCreditRecovery(_previous: ActionState, form: FormData): Promise<ActionState> {
+  const { token } = await requireAdminSession();
+  const invoice = form.get("invoice");
+  const officerId = form.get("officerId");
+  if (typeof invoice !== "string" || !/^[a-f0-9-]{36}$/i.test(invoice) || typeof officerId !== "string" || !/^[a-f0-9-]{36}$/i.test(officerId)) {
+    return { error: "Select a sales officer for credit recovery." };
+  }
+  try {
+    await apiRequest(`sales/${invoice}/assign-recovery`, { method: "POST", token, body: { officerId } });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) redirect("/");
+    return errorState(error);
+  }
+  redirect(`/sales?invoice=${invoice}&posted=recovery`);
 }
