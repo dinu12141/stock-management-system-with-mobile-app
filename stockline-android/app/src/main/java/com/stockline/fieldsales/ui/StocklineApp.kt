@@ -4,35 +4,55 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AddShoppingCart
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material3.Surface
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -100,9 +120,28 @@ fun StocklineApp() {
     var printerTestOpen by remember { mutableStateOf(false) }
     var printingSale by remember { mutableStateOf<LocalSaleRecord?>(null) }
     var printingCollection by remember { mutableStateOf<Pair<LocalCollectionRecord, Long>?>(null) }
+    var profileSheetOpen by remember { mutableStateOf(false) }
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
+    var showSignOutConfirmDialog by remember { mutableStateOf(false) }
+    var passwordChangedSuccess by remember { mutableStateOf(false) }
 
     fun reloadLocal() {
         refreshTick++
+    }
+
+    fun performSignOut() {
+        val active = session ?: return
+        profileSheetOpen = false
+        showSignOutConfirmDialog = false
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                val baseUrl = StocklineApiClient.resolveBaseUrl(database)
+                runCatching { StocklineApiClient.signOut(baseUrl, active.token) }
+                database.clearActiveSession(active.officerId)
+            }
+            session = null
+            reloadLocal()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -235,6 +274,13 @@ fun StocklineApp() {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                passwordChangedSuccess = false
+                                profileSheetOpen = true
+                            }
+                            .padding(vertical = 4.dp, horizontal = 4.dp),
                     ) {
                         Box(
                             modifier = Modifier
@@ -324,6 +370,18 @@ fun StocklineApp() {
                             ) {
                                 Icon(Icons.Default.NotificationsNone, contentDescription = "Sync now")
                             }
+                        }
+                        IconButton(
+                            onClick = {
+                                passwordChangedSuccess = false
+                                profileSheetOpen = true
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AccountCircle,
+                                contentDescription = "Profile & Account",
+                                modifier = Modifier.size(26.dp),
+                            )
                         }
                     }
                 },
@@ -552,13 +610,10 @@ fun StocklineApp() {
                         }
                     },
                     onSignOut = {
-                        scope.launch {
-                            withContext(Dispatchers.IO) {
-                                val baseUrl = StocklineApiClient.resolveBaseUrl(database)
-                                runCatching { StocklineApiClient.signOut(baseUrl, currentSession.token) }
-                                database.clearActiveSession(currentSession.officerId)
-                            }
-                            reloadLocal()
+                        if (syncSummary.totalPending > 0 || syncSummary.needsReviewCount > 0) {
+                            showSignOutConfirmDialog = true
+                        } else {
+                            performSignOut()
                         }
                     },
                     onBackToStock = { activeTab = AppTab.STOCK },
@@ -566,5 +621,297 @@ fun StocklineApp() {
                 }
             }
         }
+    }
+
+    if (profileSheetOpen) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val initials = currentSession.displayName
+            .split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+            .take(2)
+            .joinToString("") { it.first().uppercaseChar().toString() }
+            .ifBlank { "O" }
+
+        ModalBottomSheet(
+            onDismissRequest = { profileSheetOpen = false },
+            sheetState = sheetState,
+            containerColor = StocklineColors.CardWhite,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                // Officer profile header card
+                Surface(
+                    color = StocklineColors.SurfaceBg,
+                    border = BorderStroke(1.dp, StocklineColors.BorderSoft),
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .background(StocklineColors.ForestGreen),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = initials,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = currentSession.displayName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = StocklineColors.ForestGreen,
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = StocklineColors.PrimaryGreen,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            Text(
+                                text = listOfNotNull(
+                                    "@${currentSession.username}",
+                                    currentSession.route.takeIf { it.isNotBlank() },
+                                    currentSession.deviceCode.takeIf { it.isNotBlank() },
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = StocklineColors.MutedText,
+                            )
+                        }
+                    }
+                }
+
+                if (passwordChangedSuccess) {
+                    Surface(
+                        color = Color(0xFFDDF5E6),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Password updated successfully.",
+                            color = StocklineColors.PrimaryGreen,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+
+                // Change Password option
+                Surface(
+                    color = StocklineColors.CardWhite,
+                    border = BorderStroke(1.dp, StocklineColors.BorderSoft),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable {
+                            profileSheetOpen = false
+                            showChangePasswordDialog = true
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFFDDF5E6)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = StocklineColors.PrimaryGreen,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Change Password",
+                                fontWeight = FontWeight.SemiBold,
+                                color = StocklineColors.ForestGreen,
+                            )
+                            Text(
+                                text = "Update your login password",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = StocklineColors.MutedText,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = StocklineColors.MutedText,
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = StocklineColors.BorderSoft)
+
+                // Sign Out button
+                Button(
+                    onClick = {
+                        profileSheetOpen = false
+                        if (syncSummary.totalPending > 0 || syncSummary.needsReviewCount > 0) {
+                            showSignOutConfirmDialog = true
+                        } else {
+                            performSignOut()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFBECE9),
+                        contentColor = Color(0xFF9E2A1F),
+                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Sign Out", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    if (showChangePasswordDialog) {
+        var currentPw by remember { mutableStateOf("") }
+        var newPw by remember { mutableStateOf("") }
+        var confirmPw by remember { mutableStateOf("") }
+        var pwError by remember { mutableStateOf<String?>(null) }
+        var savingPw by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { if (!savingPw) showChangePasswordDialog = false },
+            title = { Text("Change Password") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Update password for ${currentSession.username} (requires internet).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StocklineColors.MutedText,
+                    )
+                    OutlinedTextField(
+                        value = currentPw,
+                        onValueChange = { currentPw = it; pwError = null },
+                        label = { Text("Current password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = newPw,
+                        onValueChange = { newPw = it; pwError = null },
+                        label = { Text("New password (min 6 chars)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = confirmPw,
+                        onValueChange = { confirmPw = it; pwError = null },
+                        label = { Text("Confirm new password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (pwError != null) {
+                        Text(pwError!!, color = StocklineColors.ErrorFg, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !savingPw,
+                    onClick = {
+                        when {
+                            currentPw.isBlank() -> pwError = "Enter your current password."
+                            newPw.length < 6 -> pwError = "New password must be at least 6 characters."
+                            newPw != confirmPw -> pwError = "New passwords do not match."
+                            else -> {
+                                savingPw = true
+                                scope.launch {
+                                    val err = withContext(Dispatchers.IO) {
+                                        try {
+                                            val baseUrl = StocklineApiClient.resolveBaseUrl(database)
+                                            StocklineApiClient.changePassword(baseUrl, currentSession.token, currentPw, newPw)
+                                            if (CredentialVault.load(database) != null) {
+                                                CredentialVault.save(database, currentSession.username, newPw)
+                                            }
+                                            null
+                                        } catch (error: Exception) {
+                                            error.message ?: "Could not change password."
+                                        }
+                                    }
+                                    savingPw = false
+                                    if (err == null) {
+                                        showChangePasswordDialog = false
+                                        passwordChangedSuccess = true
+                                        profileSheetOpen = true
+                                    } else {
+                                        pwError = err
+                                    }
+                                }
+                            }
+                        }
+                    },
+                ) {
+                    Text(if (savingPw) "Saving…" else "Update Password")
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !savingPw, onClick = { showChangePasswordDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    if (showSignOutConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showSignOutConfirmDialog = false },
+            title = { Text("Unsynced records on phone") },
+            text = {
+                Text("You have ${syncSummary.totalPending + syncSummary.needsReviewCount} pending/review records. Signing out will return to the login screen until you sign back in.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = { performSignOut() },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB42318), contentColor = Color.White),
+                ) {
+                    Text("Sign out anyway")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSignOutConfirmDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 }

@@ -57,15 +57,48 @@ export class StockController {
   async stockOptions(@Headers('authorization') authorization?: string) {
     await this.requireRole('admin', authorization);
     const [locations, categories, units] = await Promise.all([
-      this.database.pool.query('SELECT id, name FROM field_stock_locations ORDER BY name'),
-      this.database.pool.query<{ category: string }>('SELECT DISTINCT category FROM warehouse_products WHERE category IS NOT NULL ORDER BY category'),
+      this.database.pool.query(`
+        SELECT l.id, a.display_name AS name
+        FROM field_stock_locations l
+        JOIN accounts a ON a.stock_location_id = l.id
+        WHERE a.role = 'officer' AND a.disabled_at IS NULL
+        ORDER BY lower(a.display_name), a.username
+      `),
+      this.database.pool.query<{ name: string }>(`
+        SELECT name FROM (
+          SELECT name FROM stock_categories
+          UNION
+          SELECT DISTINCT trim(category) AS name FROM warehouse_products WHERE category IS NOT NULL AND trim(category) <> ''
+        ) c ORDER BY lower(name), name
+      `),
       this.database.pool.query<{ id: string; name: string }>('SELECT id, name FROM stock_units ORDER BY name'),
     ]);
     return {
       locations: locations.rows,
-      categories: categories.rows.map(({ category }) => category),
+      categories: categories.rows.map(({ name }) => name),
       units: units.rows,
     };
+  }
+
+  @Post('stock/categories')
+  @Header('Cache-Control', 'no-store')
+  async createCategory(
+    @Headers('authorization') authorization: string | undefined,
+    @Body() body?: { name?: unknown },
+  ) {
+    await this.requireRole('admin', authorization);
+    const name = typeof body?.name === 'string' ? body.name.trim().slice(0, 80) : '';
+    if (!name || name.includes('\0')) throw new BadRequestException('Enter a valid category name.');
+    const id = `cat-${randomUUID().slice(0, 8)}`;
+    try {
+      const { rows: [cat] } = await this.database.pool.query<{ id: string; name: string }>(
+        'INSERT INTO stock_categories (id, name) VALUES ($1, $2) RETURNING id, name',
+        [id, name],
+      );
+      return cat;
+    } catch {
+      throw new ConflictException('That category already exists.');
+    }
   }
 
   @Post('stock/units')

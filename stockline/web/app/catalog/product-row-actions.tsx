@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import {
+  createCategoryAction,
   createProductAction,
   createUnitAction,
   deleteProductAction,
@@ -23,20 +24,25 @@ export type StockUnit = { id: string; name: string };
 
 export function AddNewProductPanel({
   units: initialUnits,
+  categories: initialCategories,
 }: {
   units: StockUnit[];
+  categories: string[];
 }) {
   const [open, setOpen] = useState(false);
   const [units, setUnits] = useState(initialUnits);
+  const [categories, setCategories] = useState(initialCategories);
   const [sku, setSku] = useState("");
   const [name, setName] = useState("");
-  const [category, setCategory] = useState("රසකැවිලි");
+  const [category, setCategory] = useState(initialCategories[0] ?? "");
   const [unitName, setUnitName] = useState(initialUnits[0]?.name ?? "Carton");
   const [packSize, setPackSize] = useState("1");
   const [available, setAvailable] = useState("0");
   const [price, setPrice] = useState("");
   const [addingUnit, setAddingUnit] = useState(false);
   const [newUnitName, setNewUnitName] = useState("");
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
 
@@ -75,15 +81,56 @@ export function AddNewProductPanel({
                 maxLength={120}
               />
             </label>
-            <label>
-              Category
-              <input
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                placeholder="රසකැවිලි / ටොෆී"
-                maxLength={80}
-              />
-            </label>
+            <div>
+              <label>Category</label>
+              <div className="inline-control-row">
+                <select value={category} onChange={(e) => setCategory(e.target.value)}>
+                  <option value="">No category</option>
+                  {categories.map((cat) => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="secondary icon-square-btn"
+                  title="Add new category"
+                  aria-label="Add new category"
+                  onClick={() => setAddingCategory((v) => !v)}
+                >
+                  ＋
+                </button>
+              </div>
+              {addingCategory && (
+                <div className="inline-add-box">
+                  <input
+                    value={newCategoryName}
+                    onChange={(e) => setNewCategoryName(e.target.value)}
+                    placeholder="New category"
+                    maxLength={80}
+                  />
+                  <button
+                    type="button"
+                    className="primary btn-compact"
+                    disabled={pending || !newCategoryName.trim()}
+                    onClick={() => {
+                      startTransition(async () => {
+                        const res = await createCategoryAction(newCategoryName.trim());
+                        if (res.error) setError(res.error);
+                        else if (res.category) {
+                          const createdName = res.category.name;
+                          setCategories((prev) => prev.includes(createdName) ? prev : [...prev, createdName].sort());
+                          setCategory(createdName);
+                          setNewCategoryName("");
+                          setAddingCategory(false);
+                        }
+                      });
+                    }}
+                  >
+                    Add
+                  </button>
+                </div>
+              )}
+            </div>
             <div>
               <label>Unit</label>
               <div className="inline-control-row">
@@ -200,13 +247,16 @@ export function AddNewProductPanel({
 export function ProductRowActions({
   product,
   units: initialUnits,
+  categories: initialCategories,
 }: {
   product: CatalogProduct;
   units: StockUnit[];
+  categories: string[];
 }) {
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [units, setUnits] = useState(initialUnits);
+  const [categories, setCategories] = useState(initialCategories);
   const [name, setName] = useState(product.name);
   const [category, setCategory] = useState(product.category ?? "");
   const [unitName, setUnitName] = useState(product.unitName || "Carton");
@@ -217,6 +267,8 @@ export function ProductRowActions({
   );
   const [addingUnit, setAddingUnit] = useState(false);
   const [newUnitName, setNewUnitName] = useState("");
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
 
@@ -287,10 +339,58 @@ export function ProductRowActions({
               Item name *
               <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
             </label>
-            <label>
-              Category
-              <input value={category} onChange={(e) => setCategory(e.target.value)} maxLength={80} />
-            </label>
+            <div>
+              <label>Category</label>
+              <div className="inline-control-row">
+                <select value={category} onChange={(e) => setCategory(e.target.value)}>
+                  <option value="">No category</option>
+                  {category && !categories.includes(category) && (
+                    <option value={category}>{category}</option>
+                  )}
+                  {categories.map((cat) => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="secondary icon-square-btn"
+                  title="Add new category"
+                  onClick={() => setAddingCategory((v) => !v)}
+                >
+                  ＋
+                </button>
+              </div>
+              {addingCategory && (
+                <div className="inline-add-box">
+                  <input
+                    value={newCategoryName}
+                    onChange={(e) => setNewCategoryName(e.target.value)}
+                    placeholder="New category"
+                    maxLength={80}
+                  />
+                  <button
+                    type="button"
+                    className="primary btn-compact"
+                    disabled={pending || !newCategoryName.trim()}
+                    onClick={() => {
+                      startTransition(async () => {
+                        const res = await createCategoryAction(newCategoryName.trim());
+                        if (res.error) setError(res.error);
+                        else if (res.category) {
+                          const createdName = res.category.name;
+                          setCategories((prev) => prev.includes(createdName) ? prev : [...prev, createdName].sort());
+                          setCategory(createdName);
+                          setNewCategoryName("");
+                          setAddingCategory(false);
+                        }
+                      });
+                    }}
+                  >
+                    Add
+                  </button>
+                </div>
+              )}
+            </div>
             <div>
               <label>Unit</label>
               <div className="inline-control-row">

@@ -215,6 +215,21 @@ tbody tr:last-child > * { border-bottom: 0; }
 .inline-edit-panel h3 { margin: 0 0 0.6rem; font-size: 1rem; }
 .new-product-wrapper { position: relative; }
 
+.invoice-receipt-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 1rem; padding-bottom: 1rem; border-bottom: 1px dashed var(--border); margin-bottom: 0.75rem; }
+.invoice-brand-kicker { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; color: var(--green); margin-bottom: 0.2rem; }
+.invoice-header-actions { display: flex; align-items: center; gap: 0.6rem; }
+.invoice-lines-section { margin-top: 1.15rem; }
+.invoice-lines-section h3 { font-size: 0.95rem; margin: 0 0 0.4rem; }
+.invoice-totals-box { margin-top: 1rem; padding-top: 0.5rem; border-top: 2px solid var(--border); }
+
+@media print {
+  .sidebar, .topbar, .page-heading, .search-form, .officer-table, .no-print { display: none !important; }
+  .workspace { display: block !important; }
+  .content { padding: 0 !important; max-width: 100% !important; }
+  .sales-details { display: block !important; margin: 0 !important; }
+  .real-invoice-card { border: 0 !important; box-shadow: none !important; padding: 0 !important; }
+}
+
 @media (max-width: 47rem) {
   .login, .workspace { grid-template-columns: 1fr; }
   .login-brand { padding: 1.35rem; }

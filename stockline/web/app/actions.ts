@@ -267,6 +267,22 @@ export async function createUnitAction(name: string): Promise<{ error: string; u
   }
 }
 
+export async function createCategoryAction(name: string): Promise<{ error: string; category?: { id: string; name: string } }> {
+  const { token } = await requireAdminSession();
+  try {
+    const category = await apiRequest<{ id: string; name: string }>("stock/categories", {
+      method: "POST",
+      token,
+      body: { name },
+    });
+    revalidatePath("/catalog");
+    revalidatePath("/catalog/stock/add");
+    return { error: "", category };
+  } catch (error) {
+    return errorState(error);
+  }
+}
+
 export async function deleteUnitAction(unitId: string): Promise<{ error: string }> {
   const { token } = await requireAdminSession();
   try {

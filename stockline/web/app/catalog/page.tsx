@@ -30,9 +30,9 @@ export default async function CatalogPage({ searchParams }: {
   return (
     <WorkspaceLayout current="catalog">
       <div className="page-heading">
-        <div><h1>Catalog &amp; stock</h1><p>Manage wholesale products, units, prices and stock held by the warehouse or field locations.</p></div>
+        <div><h1>Catalog &amp; stock</h1><p>Manage wholesale products, units, prices and stock held by the warehouse or sales officers.</p></div>
         <div className="catalog-links">
-          <AddNewProductPanel units={units} />
+          <AddNewProductPanel units={units} categories={categories} />
           <Link className="button primary" href="/catalog/stock/add">＋ Add stock</Link>
         </div>
       </div>
@@ -63,7 +63,7 @@ export default async function CatalogPage({ searchParams }: {
                 <td>{product.available.toLocaleString("en-LK")} pcs</td><td>{BigInt(product.fieldStock).toLocaleString("en-LK")} pcs</td>
                 <td><span className={`status-badge${product.available ? "" : " empty-stock"}`}>{product.available ? "In stock" : "Warehouse empty"}</span></td>
                 <td><ProductPriceForm key={product.priceCents} sku={product.sku} priceCents={product.priceCents} /></td>
-                <td><ProductRowActions product={product} units={units} /></td>
+                <td><ProductRowActions product={product} units={units} categories={categories} /></td>
               </tr>
             ))}</tbody>
           </table>

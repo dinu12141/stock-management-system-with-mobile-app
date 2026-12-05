@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
-import { createProductAction, createUnitAction, deleteUnitAction, postStock } from "./actions";
+import { createCategoryAction, createProductAction, createUnitAction, deleteUnitAction, postStock } from "./actions";
 
 export type StockProduct = { sku: string; name: string; packSize: number; unitName?: string; available: number };
 export type StockDestination = { id: string; name: string; detail?: string };
@@ -11,11 +11,12 @@ type Row = { id: number; sku: string; quantity: string; unit: string };
 const emptyRow = (id: number): Row => ({ id, sku: "", quantity: "", unit: "carton" });
 const pieces = (quantity: number) => `${quantity.toLocaleString("en-LK")} pcs`;
 
-export function StockPostingForm({ id, products: initialProducts, destinations, units: initialUnits, transfer = false }: {
+export function StockPostingForm({ id, products: initialProducts, destinations, units: initialUnits, categories: initialCategories = [], transfer = false }: {
   id: string;
   products: StockProduct[];
   destinations: StockDestination[];
   units?: StockUnit[];
+  categories?: string[];
   transfer?: boolean;
 }) {
   const [state, action, pending] = useActionState(postStock, { error: "" });
@@ -23,17 +24,20 @@ export function StockPostingForm({ id, products: initialProducts, destinations, 
   const [unitsList, setUnitsList] = useState<StockUnit[]>(
     initialUnits && initialUnits.length ? initialUnits : [{ id: "carton", name: "Carton" }, { id: "piece", name: "Piece" }],
   );
+  const [categoriesList, setCategoriesList] = useState<string[]>(initialCategories);
   const [rows, setRows] = useState([emptyRow(1)]);
   const [nextRow, setNextRow] = useState(2);
   const [destination, setDestination] = useState(transfer ? "" : "warehouse");
   const [reason, setReason] = useState("opening");
   const [note, setNote] = useState("");
 
-  // Quick-add modals/panels for SKU & Unit
+  // Quick-add modals/panels for SKU, Category & Unit
   const [addingSkuForRow, setAddingSkuForRow] = useState<number | null>(null);
   const [newSku, setNewSku] = useState("");
   const [newName, setNewName] = useState("");
-  const [newCategory, setNewCategory] = useState("රසකැවිලි");
+  const [newCategory, setNewCategory] = useState(initialCategories[0] ?? "");
+  const [addingCatInline, setAddingCatInline] = useState(false);
+  const [newCatName, setNewCatName] = useState("");
   const [newPackSize, setNewPackSize] = useState("1");
   const [newPrice, setNewPrice] = useState("");
   const [addingUnitForRow, setAddingUnitForRow] = useState<number | null>(null);
@@ -192,7 +196,49 @@ export function StockPostingForm({ id, products: initialProducts, destinations, 
             <div className="form-grid">
               <label>SKU *<input value={newSku} onChange={(e) => setNewSku(e.target.value)} placeholder="e.g. JELLY-100" maxLength={60} /></label>
               <label>Item name (සිංහල / English) *<input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. ජෙලි 100" maxLength={120} /></label>
-              <label>Category<input value={newCategory} onChange={(e) => setNewCategory(e.target.value)} maxLength={80} /></label>
+              <div>
+                <label>Category</label>
+                <div className="inline-control-row">
+                  <select value={newCategory} onChange={(e) => setNewCategory(e.target.value)}>
+                    <option value="">No category</option>
+                    {categoriesList.map((cat) => <option key={cat} value={cat}>{cat}</option>)}
+                  </select>
+                  <button
+                    type="button"
+                    className="secondary icon-square-btn"
+                    title="Add new category"
+                    onClick={() => setAddingCatInline((v) => !v)}
+                  >
+                    ＋
+                  </button>
+                </div>
+                {addingCatInline && (
+                  <div className="inline-add-box">
+                    <input value={newCatName} onChange={(e) => setNewCatName(e.target.value)} placeholder="New category" maxLength={80} />
+                    <button
+                      type="button"
+                      className="primary btn-compact"
+                      disabled={quickBusy || !newCatName.trim()}
+                      onClick={() => {
+                        setQuickError("");
+                        startQuickTransition(async () => {
+                          const res = await createCategoryAction(newCatName.trim());
+                          if (res.error) setQuickError(res.error);
+                          else if (res.category) {
+                            const createdName = res.category.name;
+                            setCategoriesList((prev) => prev.includes(createdName) ? prev : [...prev, createdName].sort());
+                            setNewCategory(createdName);
+                            setNewCatName("");
+                            setAddingCatInline(false);
+                          }
+                        });
+                      }}
+                    >
+                      Add
+                    </button>
+                  </div>
+                )}
+              </div>
               <label>Pack size (pcs per unit) *<input type="number" min={1} value={newPackSize} onChange={(e) => setNewPackSize(e.target.value)} /></label>
               <label>Selling price (LKR, optional)<input value={newPrice} onChange={(e) => setNewPrice(e.target.value)} placeholder="e.g. 10.00" /></label>
             </div>

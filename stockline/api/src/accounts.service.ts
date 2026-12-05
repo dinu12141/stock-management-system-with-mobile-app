@@ -105,22 +105,18 @@ export class AccountsService {
 
     const officerId = randomUUID();
     if (!stockLocationId) {
-      const { rows: [freeLoc] } = await this.database.pool.query<{ id: string }>(
-        `SELECT l.id FROM field_stock_locations l
-         WHERE NOT EXISTS (SELECT 1 FROM accounts a WHERE a.stock_location_id = l.id)
-         ORDER BY l.name LIMIT 1`,
+      const autoLocId = `loc-${officerId.slice(0, 8)}`;
+      const baseName = displayName.slice(0, 60);
+      const dupName = await this.database.pool.query(
+        'SELECT 1 FROM field_stock_locations WHERE lower(name) = lower($1) LIMIT 1',
+        [baseName],
       );
-      if (freeLoc) {
-        stockLocationId = freeLoc.id;
-      } else {
-        const autoLocId = `loc-${officerId.slice(0, 8)}`;
-        const autoLocName = `${displayName.slice(0, 40)} (${username})`;
-        await this.database.pool.query(
-          'INSERT INTO field_stock_locations (id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-          [autoLocId, autoLocName],
-        );
-        stockLocationId = autoLocId;
-      }
+      const autoLocName = dupName.rowCount ? `${baseName} (${username})` : baseName;
+      await this.database.pool.query(
+        'INSERT INTO field_stock_locations (id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+        [autoLocId, autoLocName],
+      );
+      stockLocationId = autoLocId;
     }
 
     const token = randomBytes(32).toString('base64url');
