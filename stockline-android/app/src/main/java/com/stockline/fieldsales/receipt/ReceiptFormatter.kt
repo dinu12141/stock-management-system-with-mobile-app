@@ -55,7 +55,8 @@ object ReceiptFormatter {
                 val itemName = sanitizeText(line.name)
                 val qtyPrice = "${line.quantity} x ${MoneyFormat.formatLkr(line.priceCents.toLong())}"
                 val lineTotal = MoneyFormat.formatLkr(line.lineTotalCents)
-                if (width >= 48 && itemName.length + 2 + qtyPrice.length + 2 + lineTotal.length <= width) {
+                val hasNonAscii = itemName.any { it.code >= 128 }
+                if (!hasNonAscii && width >= 48 && itemName.length + 2 + qtyPrice.length + 2 + lineTotal.length <= width) {
                     val leftGap = (width - itemName.length - qtyPrice.length - lineTotal.length)
                     val qtyPad = (leftGap * 0.45).toInt().coerceAtLeast(2)
                     val amtPad = (leftGap - qtyPad).coerceAtLeast(2)
@@ -147,17 +148,12 @@ object ReceiptFormatter {
             appendLine(doubleDash)
             appendLine(formatLeftRight("Item", "Amount", width))
             appendLine(dash)
-            if (width >= 48) {
-                appendLine(formatLeftRight("Ceylon Tea 100g  2 x 250.00", "LKR 500.00", width))
-                appendLine(formatLeftRight("Brown Sugar 1kg  1 x 380.00", "LKR 380.00", width))
-            } else {
-                appendLine("Ceylon Tea 100g")
-                appendLine(formatLeftRight("2 x LKR 250.00", "LKR 500.00", width))
-                appendLine("Brown Sugar 1kg")
-                appendLine(formatLeftRight("1 x LKR 380.00", "LKR 380.00", width))
-            }
+            appendLine("ජෙලි 10")
+            appendLine(formatLeftRight("  2 x LKR 10.00", "LKR 20.00", width))
+            appendLine("මුරුක්කු 10")
+            appendLine(formatLeftRight("  1 x LKR 10.00", "LKR 10.00", width))
             appendLine(doubleDash)
-            appendLine(formatLeftRight("Total:", "LKR 880.00", width))
+            appendLine(formatLeftRight("Total:", "LKR 30.00", width))
             appendLine(dash)
             appendLine(centerText("Bluetooth printer ready.", width))
             appendLine()

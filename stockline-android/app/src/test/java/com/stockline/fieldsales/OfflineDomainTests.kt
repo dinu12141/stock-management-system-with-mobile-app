@@ -185,4 +185,38 @@ class OfflineDomainTests {
         val tail = styledCutPayload.copyOfRange(styledCutPayload.size - 4, styledCutPayload.size)
         assertArrayEquals(byteArrayOf(0x1D, 0x56, 0x42, 0x00), tail)
     }
+
+    @Test
+    fun formatsSinhalaItemsCleanlyInReceipt() {
+        val sale = LocalSaleRecord(
+            id = "sale-si-1",
+            officerId = "officer-1",
+            customerId = "cust-1",
+            shopName = "රත්නායක ස්ටෝර්ස්",
+            shopArea = "මොණරාගල",
+            method = PaymentMethod.CASH,
+            totalCents = 8500L,
+            paidCents = 8500L,
+            receiptRef = "INV-D001-00001",
+            receiptSeq = 1,
+            occurredAt = "2026-12-05T10:30:00Z",
+            postedAt = null,
+            syncStatus = SyncStatus.PENDING,
+            syncError = null,
+            printCount = 0,
+            lastPrintStatus = null,
+            lines = listOf(
+                SaleLineRecord("JELLY-10", "ජෙලි 10", 2, 1000),
+                SaleLineRecord("MURUKU-05", "මුරුක්කු 05", 3, 500),
+                SaleLineRecord("LOLLIPOP-50", "ලොලිපොප් 50", 1, 5000),
+            ),
+        )
+        val receipt58 = ReceiptFormatter.formatReceipt(sale, officerName = "Kasun Perera", columns = 32)
+        val receipt80 = ReceiptFormatter.formatReceipt(sale, officerName = "Kasun Perera", columns = 48)
+        assertTrue(receipt58.contains("ජෙලි 10"))
+        assertTrue(receipt58.contains("මුරුක්කු 05"))
+        assertTrue(receipt58.contains("ලොලිපොප් 50"))
+        assertTrue(receipt80.contains("ජෙලි 10"))
+        assertTrue(receipt80.contains("LKR 85.00"))
+    }
 }

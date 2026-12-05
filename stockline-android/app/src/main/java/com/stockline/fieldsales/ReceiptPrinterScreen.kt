@@ -114,6 +114,7 @@ import com.stockline.fieldsales.model.SavedPrinter
 import com.stockline.fieldsales.model.SyncStatus
 import com.stockline.fieldsales.printer.BluetoothPrinterManager
 import com.stockline.fieldsales.printer.DiscoveredPrinter
+import com.stockline.fieldsales.receipt.ReceiptBitmapRenderer
 import com.stockline.fieldsales.receipt.ReceiptFormatter
 import com.stockline.fieldsales.ui.StatusPill
 import com.stockline.fieldsales.ui.StocklineColors
@@ -444,18 +445,29 @@ internal fun ReceiptPrinterScreen(
             return
         }
         stopNearbyScan()
-        database.savePrinterConfig(activeConfig.copy(name = printer.name, address = printer.address))
         printing = true
         status = "Connecting to ${printer.name}…"
         scope.launch {
             try {
-                val payload = ReceiptFormatter.toAdaptiveEscPosBytes(
-                    receiptText = textToPrint,
-                    columns = activeConfig.paperColumns,
-                    styled = activeConfig.escPosStyled,
-                    autoCut = activeConfig.autoCut,
-                    extraFeedLines = activeConfig.extraFeedLines,
-                )
+                val payload = withContext(Dispatchers.Default) {
+                    database.savePrinterConfig(activeConfig.copy(name = printer.name, address = printer.address))
+                    if (ReceiptBitmapRenderer.containsNonAscii(textToPrint)) {
+                        ReceiptBitmapRenderer.toRasterEscPosBytes(
+                            receiptText = textToPrint,
+                            columns = activeConfig.paperColumns,
+                            autoCut = activeConfig.autoCut,
+                            extraFeedLines = activeConfig.extraFeedLines,
+                        )
+                    } else {
+                        ReceiptFormatter.toAdaptiveEscPosBytes(
+                            receiptText = textToPrint,
+                            columns = activeConfig.paperColumns,
+                            styled = activeConfig.escPosStyled,
+                            autoCut = activeConfig.autoCut,
+                            extraFeedLines = activeConfig.extraFeedLines,
+                        )
+                    }
+                }
                 val modeUsed = BluetoothPrinterManager.printPayload(
                     context = context,
                     adapter = adapter,
