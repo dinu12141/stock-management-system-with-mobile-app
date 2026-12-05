@@ -69,7 +69,7 @@ export async function createOfficer(
         username: form.get("username"),
         workEmail: form.get("workEmail"),
         routeId: form.get("routeId"),
-        stockLocationId: form.get("stockLocationId"),
+        ...(form.get("stockLocationId") ? { stockLocationId: form.get("stockLocationId") } : {}),
       },
     });
     return { error: "", invitation };
@@ -194,4 +194,173 @@ export async function assignCreditRecovery(_previous: ActionState, form: FormDat
     return errorState(error);
   }
   redirect(`/sales?invoice=${invoice}&posted=recovery`);
+}
+
+export async function createRouteAction(name: string): Promise<{ error: string; route?: { id: string; name: string } }> {
+  const { token } = await requireAdminSession();
+  try {
+    const route = await apiRequest<{ id: string; name: string }>("officers/routes", {
+      method: "POST",
+      token,
+      body: { name },
+    });
+    revalidatePath("/officers");
+    revalidatePath("/officers/new");
+    return { error: "", route };
+  } catch (error) {
+    return errorState(error);
+  }
+}
+
+export async function deleteRouteAction(routeId: string): Promise<{ error: string }> {
+  const { token } = await requireAdminSession();
+  try {
+    await apiRequest(`officers/routes/${encodeURIComponent(routeId)}`, { method: "DELETE", token });
+    revalidatePath("/officers");
+    revalidatePath("/officers/new");
+    return { error: "" };
+  } catch (error) {
+    return errorState(error);
+  }
+}
+
+export async function updateOfficerRouteAction(officerId: string, routeId: string): Promise<{ error: string }> {
+  const { token } = await requireAdminSession();
+  try {
+    await apiRequest(`officers/${encodeURIComponent(officerId)}/route`, {
+      method: "PATCH",
+      token,
+      body: { routeId },
+    });
+    revalidatePath("/officers");
+    return { error: "" };
+  } catch (error) {
+    return errorState(error);
+  }
+}
+
+export async function deleteOfficerAction(officerId: string): Promise<{ error: string }> {
+  const { token } = await requireAdminSession();
+  try {
+    await apiRequest(`officers/${encodeURIComponent(officerId)}`, { method: "DELETE", token });
+    revalidatePath("/officers");
+    revalidatePath("/transfers");
+    return { error: "" };
+  } catch (error) {
+    return errorState(error);
+  }
+}
+
+export async function createUnitAction(name: string): Promise<{ error: string; unit?: { id: string; name: string } }> {
+  const { token } = await requireAdminSession();
+  try {
+    const unit = await apiRequest<{ id: string; name: string }>("stock/units", {
+      method: "POST",
+      token,
+      body: { name },
+    });
+    revalidatePath("/catalog");
+    revalidatePath("/catalog/stock/add");
+    return { error: "", unit };
+  } catch (error) {
+    return errorState(error);
+  }
+}
+
+export async function deleteUnitAction(unitId: string): Promise<{ error: string }> {
+  const { token } = await requireAdminSession();
+  try {
+    await apiRequest(`stock/units/${encodeURIComponent(unitId)}`, { method: "DELETE", token });
+    revalidatePath("/catalog");
+    revalidatePath("/catalog/stock/add");
+    return { error: "" };
+  } catch (error) {
+    return errorState(error);
+  }
+}
+
+export async function createProductAction(input: {
+  sku: string;
+  name: string;
+  category: string;
+  unitName: string;
+  packSize: number;
+  price: string;
+  available?: number;
+}): Promise<{ error: string; product?: { sku: string; name: string; packSize: number; unitName: string; available: number; priceCents: number | null; category: string | null } }> {
+  const { token } = await requireAdminSession();
+  const priceTrimmed = input.price.trim();
+  const priceCents = priceTrimmed ? enteredCents(priceTrimmed) : null;
+  if (priceTrimmed && !priceCents) return { error: "Enter a positive LKR selling price." };
+  try {
+    const product = await apiRequest<{ sku: string; name: string; packSize: number; unitName: string; available: number; priceCents: number | null; category: string | null }>("stock/products", {
+      method: "POST",
+      token,
+      body: {
+        sku: input.sku,
+        name: input.name,
+        category: input.category,
+        unitName: input.unitName,
+        packSize: input.packSize,
+        priceCents,
+        available: input.available ?? 0,
+      },
+    });
+    revalidatePath("/catalog");
+    revalidatePath("/catalog/stock/add");
+    revalidatePath("/transfers");
+    return { error: "", product };
+  } catch (error) {
+    return errorState(error);
+  }
+}
+
+export async function updateProductAction(
+  sku: string,
+  input: {
+    name: string;
+    category: string;
+    unitName: string;
+    packSize: number;
+    available: number;
+    price: string;
+  },
+): Promise<{ error: string }> {
+  const { token } = await requireAdminSession();
+  const priceTrimmed = input.price.trim();
+  const priceCents = priceTrimmed ? enteredCents(priceTrimmed) : null;
+  if (priceTrimmed && !priceCents) return { error: "Enter a positive LKR selling price." };
+  try {
+    await apiRequest(`stock/products/${encodeURIComponent(sku)}`, {
+      method: "PATCH",
+      token,
+      body: {
+        name: input.name,
+        category: input.category,
+        unitName: input.unitName,
+        packSize: input.packSize,
+        available: input.available,
+        priceCents,
+      },
+    });
+    revalidatePath("/catalog");
+    revalidatePath("/catalog/stock/add");
+    revalidatePath("/transfers");
+    return { error: "" };
+  } catch (error) {
+    return errorState(error);
+  }
+}
+
+export async function deleteProductAction(sku: string): Promise<{ error: string }> {
+  const { token } = await requireAdminSession();
+  try {
+    await apiRequest(`stock/products/${encodeURIComponent(sku)}`, { method: "DELETE", token });
+    revalidatePath("/catalog");
+    revalidatePath("/catalog/stock/add");
+    revalidatePath("/transfers");
+    return { error: "" };
+  } catch (error) {
+    return errorState(error);
+  }
 }

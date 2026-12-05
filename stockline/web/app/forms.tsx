@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
-import { createOfficer, signIn } from "./actions";
+import { useActionState, useState, useTransition } from "react";
+import { createOfficer, createRouteAction, deleteRouteAction, signIn } from "./actions";
 import type { OfficerSetupOptions } from "./api-client";
 
 export function SignInForm() {
@@ -32,6 +32,12 @@ export function SignInForm() {
 export function OfficerForm({ options, admin }: { options: OfficerSetupOptions; admin: string }) {
   const [state, action, pending] = useActionState(createOfficer, { error: "" });
   const [copyMessage, setCopyMessage] = useState("");
+  const [routes, setRoutes] = useState(options.routes);
+  const [selectedRouteId, setSelectedRouteId] = useState("");
+  const [addingRoute, setAddingRoute] = useState(false);
+  const [newRouteName, setNewRouteName] = useState("");
+  const [routeError, setRouteError] = useState("");
+  const [routeBusy, startRouteTransition] = useTransition();
   const back = <Link className="button secondary" href="/officers">← Back to officers</Link>;
   if (state.invitation) {
     const { officer, token } = state.invitation;
@@ -49,7 +55,6 @@ export function OfficerForm({ options, admin }: { options: OfficerSetupOptions; 
             <dl className="transfer-summary">
               <div><dt>Login ID</dt><dd>{officer.username}</dd></div>
               <div><dt>Assigned route</dt><dd>{officer.route}</dd></div>
-              <div><dt>Stock location</dt><dd>{officer.stockLocation}</dd></div>
             </dl>
           </section>
           <section className="card officer-permissions">
@@ -78,7 +83,7 @@ export function OfficerForm({ options, admin }: { options: OfficerSetupOptions; 
   return (
     <>
       <div className="page-heading">
-        <div><h1>Create sales officer</h1><p>Set up a mobile login and assign the officer’s van stock location.</p></div>
+        <div><h1>Create sales officer</h1><p>Set up a mobile login and assign the officer’s sales route.</p></div>
         {back}
       </div>
       <div className="transfer-header officer-setup">
@@ -96,28 +101,105 @@ export function OfficerForm({ options, admin }: { options: OfficerSetupOptions; 
             Login ID *
             <input name="username" autoComplete="off" autoCapitalize="none" minLength={3} maxLength={48} required />
           </label>
-          <label>Assigned route *
-            <select name="routeId" required defaultValue=""><option value="">Choose a route</option>
-              {options.routes.map((route) => <option key={route.id} value={route.id}>{route.name}</option>)}
-            </select>
-          </label>
-          <label>Stock location *
-            <select name="stockLocationId" required defaultValue=""><option value="">Choose a stock location</option>
-              {options.locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
-            </select>
-          </label>
+          <div>
+            <label htmlFor="officer-route-select">Assigned route *</label>
+            <div className="inline-control-row">
+              <select
+                id="officer-route-select"
+                name="routeId"
+                required
+                value={selectedRouteId}
+                onChange={(event) => {
+                  setSelectedRouteId(event.target.value);
+                  setRouteError("");
+                }}
+              >
+                <option value="">Choose a route</option>
+                {routes.map((route) => <option key={route.id} value={route.id}>{route.name}</option>)}
+              </select>
+              <button
+                type="button"
+                className="secondary icon-square-btn"
+                title="Add new route"
+                aria-label="Add new route"
+                onClick={() => {
+                  setAddingRoute((prev) => !prev);
+                  setRouteError("");
+                }}
+              >
+                ＋
+              </button>
+              {selectedRouteId && (
+                <button
+                  type="button"
+                  className="secondary icon-square-btn danger-outline"
+                  title="Remove selected route"
+                  aria-label="Remove selected route"
+                  disabled={routeBusy}
+                  onClick={() => {
+                    setRouteError("");
+                    startRouteTransition(async () => {
+                      const res = await deleteRouteAction(selectedRouteId);
+                      if (res.error) {
+                        setRouteError(res.error);
+                      } else {
+                        setRoutes((prev) => prev.filter((r) => r.id !== selectedRouteId));
+                        setSelectedRouteId("");
+                      }
+                    });
+                  }}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+            {addingRoute && (
+              <div className="inline-add-box">
+                <input
+                  type="text"
+                  placeholder="New route name (e.g. Monaragala Town)"
+                  maxLength={80}
+                  value={newRouteName}
+                  onChange={(e) => setNewRouteName(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={routeBusy || !newRouteName.trim()}
+                  onClick={() => {
+                    setRouteError("");
+                    startRouteTransition(async () => {
+                      const res = await createRouteAction(newRouteName.trim());
+                      if (res.error) {
+                        setRouteError(res.error);
+                      } else if (res.route) {
+                        const created = res.route;
+                        setRoutes((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)));
+                        setSelectedRouteId(created.id);
+                        setNewRouteName("");
+                        setAddingRoute(false);
+                      }
+                    });
+                  }}
+                >
+                  Add
+                </button>
+              </div>
+            )}
+            {routeError && <p className="stock-line-error">{routeError}</p>}
+          </div>
           <label>Role<input readOnly value="Sales officer" /></label>
         </div>
         <div className="password-setup-note">
           <strong>Password setup</strong>
-          <p className="hint">A one-time setup link is generated when the account is created.</p>
+          <p className="hint">A one-time setup link is generated when the account is created. Officers can also change their password inside the mobile app.</p>
         </div>
-        {(!options.routes.length || !options.locations.length) && <p className="hint">An available route and stock location are required to create an account.</p>}
+        {!routes.length && <p className="hint">Add at least one route using ＋ to create an account.</p>}
         {state.error && <p className="form-message error" role="alert">{state.error}</p>}
       </div>
       <div className="form-controls">
         <Link className="secondary button" href="/officers">Cancel</Link>
-        <button className="primary" type="submit" disabled={pending || !options.routes.length || !options.locations.length}>
+        <button className="primary" type="submit" disabled={pending || !routes.length}>
           {pending ? "Creating account…" : "Create account"}
         </button>
       </div>

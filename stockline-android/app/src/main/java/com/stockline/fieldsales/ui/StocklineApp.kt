@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import com.stockline.fieldsales.R
 import com.stockline.fieldsales.ReceiptPrinterScreen
 import com.stockline.fieldsales.StocklineScreen
+import com.stockline.fieldsales.data.CredentialVault
 import com.stockline.fieldsales.data.StocklineDatabase
 import com.stockline.fieldsales.model.CustomerRecord
 import com.stockline.fieldsales.model.LocalCollectionRecord
@@ -533,6 +534,20 @@ fun StocklineApp() {
                                 onDone(null)
                             } catch (error: Exception) {
                                 onDone(error.message ?: "Sign-in failed.")
+                            }
+                        }
+                    },
+                    onChangePassword = { currentPassword, newPassword ->
+                        withContext(Dispatchers.IO) {
+                            try {
+                                val baseUrl = StocklineApiClient.resolveBaseUrl(database)
+                                StocklineApiClient.changePassword(baseUrl, currentSession.token, currentPassword, newPassword)
+                                if (CredentialVault.load(database) != null) {
+                                    CredentialVault.save(database, currentSession.username, newPassword)
+                                }
+                                null
+                            } catch (error: Exception) {
+                                error.message ?: "Could not change password."
                             }
                         }
                     },

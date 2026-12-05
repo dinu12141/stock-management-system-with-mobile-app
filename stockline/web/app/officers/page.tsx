@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { apiRequest, readSessionToken, requireAdminSession, type Officer } from "../api-client";
+import { apiRequest, readSessionToken, requireAdminSession, type Officer, type OfficerSetupOptions } from "../api-client";
+import { DeleteOfficerButton, OfficerRouteEditor } from "./officer-row-actions";
 
 const statusNames = { active: "Active", pending: "Setup pending", disabled: "Access disabled" };
 
@@ -9,9 +10,10 @@ export default async function OfficersPage({
   searchParams: Promise<{ q?: string | string[]; status?: string | string[]; route?: string | string[] }>;
 }) {
   const [token, params] = await Promise.all([readSessionToken(), searchParams]);
-  const [, officers] = await Promise.all([
+  const [, officers, setupOptions] = await Promise.all([
     requireAdminSession(),
     apiRequest<Officer[]>("officers", { token }),
+    apiRequest<OfficerSetupOptions>("officers/setup-options", { token }),
   ]);
   const query = typeof params.q === "string" ? params.q.trim().slice(0, 100) : "";
   const search = query.toLowerCase();
@@ -60,15 +62,15 @@ export default async function OfficersPage({
         {visibleOfficers.length ? (
           <div className="table-wrap">
             <table>
-              <thead><tr><th scope="col">Sales officer</th><th scope="col">Login ID</th><th scope="col">Route</th><th scope="col">Assigned stock</th><th scope="col">Status</th></tr></thead>
+              <thead><tr><th scope="col">Sales officer</th><th scope="col">Login ID</th><th scope="col">Route / Location</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
               <tbody>
                 {visibleOfficers.map((officer) => (
                   <tr key={officer.id}>
                     <th scope="row">{officer.displayName}</th>
                     <td>{officer.username}</td>
-                    <td>{officer.route ?? "Unassigned"}</td>
-                    <td>{officer.stockLocation ?? "Unassigned"}</td>
+                    <td><OfficerRouteEditor officerId={officer.id} currentRouteId={officer.routeId} routes={setupOptions.routes} /></td>
                     <td><span className={`status-badge ${officer.status}`}>{statusNames[officer.status]}</span></td>
+                    <td><DeleteOfficerButton officerId={officer.id} displayName={officer.displayName} /></td>
                   </tr>
                 ))}
               </tbody>

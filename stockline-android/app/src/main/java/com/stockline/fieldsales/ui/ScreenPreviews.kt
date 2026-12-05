@@ -123,6 +123,7 @@ private fun PreviewReceiptsScreen() {
             onPrintCollection = { _, _ -> },
             onOpenPrinterTest = {},
             onReauthenticate = { _, done -> done(null) },
+            onChangePassword = { _, _ -> null },
             onSignOut = {},
         )
     }

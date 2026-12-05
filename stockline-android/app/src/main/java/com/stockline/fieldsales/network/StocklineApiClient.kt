@@ -81,6 +81,32 @@ object StocklineApiClient {
         }
     }
 
+    suspend fun changePassword(
+        baseUrl: String,
+        token: String,
+        currentPassword: String,
+        newPassword: String,
+    ) = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+            .put("currentPassword", currentPassword)
+            .put("newPassword", newPassword)
+        val connection = openConnection("$baseUrl/auth/change-password", "POST", token)
+        try {
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                val errBody = runCatching {
+                    (connection.errorStream ?: connection.inputStream)?.bufferedReader()?.use { it.readText() }
+                }.getOrNull().orEmpty()
+                val msg = runCatching { JSONObject(errBody).optString("message") }.getOrNull()
+                    ?.takeIf { it.isNotBlank() } ?: "Could not update password ($code)."
+                throw ApiRejectedException(code, msg)
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     suspend fun bootstrap(
         baseUrl: String,
         token: String,
@@ -228,7 +254,8 @@ object StocklineApiClient {
 
         SyncResponsePayload(
             serverTime = json.getString("serverTime"),
-            nextReceiptSeq = json.getInt("nextReceiptSeq"),
+            nextReceiptSeq = json.optInt("nextReceiptSeq", 1),
+            updatedRoute = json.optJSONObject("officer")?.optString("route")?.takeIf { it.isNotBlank() },
             customerResults = customerResults,
             saleResults = saleResults,
             collectionResults = collectionResults,

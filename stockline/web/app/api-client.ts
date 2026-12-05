@@ -12,6 +12,7 @@ export type Account = {
 
 export type Officer = Account & {
   createdAt: string;
+  routeId?: string | null;
   route: string | null;
   stockLocation: string | null;
   status: "active" | "pending" | "disabled";

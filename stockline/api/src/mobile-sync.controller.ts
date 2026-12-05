@@ -193,14 +193,18 @@ export class MobileSyncController {
       [deviceId],
     );
 
-    const stock = await this.loadOfficerStock(officer.id);
-    const customers = await this.loadOfficerCustomers(officer.id);
-    const recentInvoices = await this.loadRecentInvoices(officer.id);
-    const conflicts = await this.loadConflicts(officer);
+    const [profile, stock, customers, recentInvoices, conflicts] = await Promise.all([
+      this.officerProfile(officer),
+      this.loadOfficerStock(officer.id),
+      this.loadOfficerCustomers(officer.id),
+      this.loadRecentInvoices(officer.id),
+      this.loadConflicts(officer),
+    ]);
 
     return {
       serverTime: new Date().toISOString(),
       nextReceiptSeq: deviceRow?.next_receipt_seq ?? 1,
+      officer: profile,
       customerResults,
       saleResults,
       collectionResults,

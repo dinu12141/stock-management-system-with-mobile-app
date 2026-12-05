@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.FilterAlt
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.Print
@@ -145,11 +146,14 @@ fun ReceiptsAndSyncScreen(
     onPrintCollection: (LocalCollectionRecord, Long) -> Unit,
     onOpenPrinterTest: () -> Unit,
     onReauthenticate: (password: String, onDone: (String?) -> Unit) -> Unit,
+    onChangePassword: suspend (currentPassword: String, newPassword: String) -> String? = { _, _ -> null },
     onSignOut: () -> Unit,
     onBackToStock: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var savingCollection by remember { mutableStateOf(false) }
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
+    var passwordChangedBanner by remember { mutableStateOf(false) }
     var methodFilter by remember { mutableStateOf(MethodFilter.ALL) }
     var syncFilter by remember { mutableStateOf(ReceiptFilter.ALL) }
     var searchQuery by remember { mutableStateOf("") }
@@ -807,25 +811,135 @@ fun ReceiptsAndSyncScreen(
         }
 
         item {
-            OutlinedButton(
-                onClick = {
-                    if (summary.totalPending > 0 || summary.needsReviewCount > 0) {
-                        showSignOutConfirm = true
-                    } else {
-                        onSignOut()
-                    }
-                },
-                shape = RoundedCornerShape(22.dp),
-                border = BorderStroke(1.dp, StocklineColors.BorderSoft),
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(8.dp))
-                Text("Sign out (${session.username})")
+                if (passwordChangedBanner) {
+                    Surface(
+                        color = Color(0xFFDDF5E6),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Password updated successfully.",
+                            color = StocklineColors.PrimaryGreen,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = { showChangePasswordDialog = true },
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.dp, StocklineColors.BorderSoft),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("Change Password")
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (summary.totalPending > 0 || summary.needsReviewCount > 0) {
+                            showSignOutConfirm = true
+                        } else {
+                            onSignOut()
+                        }
+                    },
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.dp, StocklineColors.BorderSoft),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("Sign out (${session.username})")
+                }
             }
         }
+    }
+
+    if (showChangePasswordDialog) {
+        var currentPw by remember { mutableStateOf("") }
+        var newPw by remember { mutableStateOf("") }
+        var confirmPw by remember { mutableStateOf("") }
+        var pwError by remember { mutableStateOf<String?>(null) }
+        var savingPw by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { if (!savingPw) showChangePasswordDialog = false },
+            title = { Text("Change Password") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Update password for ${session.username} (requires internet).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StocklineColors.MutedText,
+                    )
+                    OutlinedTextField(
+                        value = currentPw,
+                        onValueChange = { currentPw = it; pwError = null },
+                        label = { Text("Current password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = newPw,
+                        onValueChange = { newPw = it; pwError = null },
+                        label = { Text("New password (min 6 chars)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = confirmPw,
+                        onValueChange = { confirmPw = it; pwError = null },
+                        label = { Text("Confirm new password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (pwError != null) {
+                        Text(pwError!!, color = StocklineColors.ErrorFg, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !savingPw,
+                    onClick = {
+                        when {
+                            currentPw.isBlank() -> pwError = "Enter your current password."
+                            newPw.length < 6 -> pwError = "New password must be at least 6 characters."
+                            newPw != confirmPw -> pwError = "New passwords do not match."
+                            else -> {
+                                savingPw = true
+                                scope.launch {
+                                    val err = onChangePassword(currentPw, newPw)
+                                    savingPw = false
+                                    if (err == null) {
+                                        showChangePasswordDialog = false
+                                        passwordChangedBanner = true
+                                    } else {
+                                        pwError = err
+                                    }
+                                }
+                            }
+                        }
+                    },
+                ) {
+                    Text(if (savingPw) "Saving…" else "Update Password")
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !savingPw, onClick = { showChangePasswordDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
     if (showSalesReportDialog) {

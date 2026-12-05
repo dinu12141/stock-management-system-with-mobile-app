@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Header, Headers, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Header, Headers, HttpCode, Param, Patch, Post } from '@nestjs/common';
 import { AccountsService } from './accounts.service';
 
 @Controller('auth')
@@ -28,6 +28,15 @@ export class AuthController {
   @HttpCode(204)
   completeSetup(@Body() body: { token?: unknown; password?: unknown }) {
     return this.accounts.completeSetup(body);
+  }
+
+  @Post('change-password')
+  @HttpCode(204)
+  changePassword(
+    @Headers('authorization') authorization: string | undefined,
+    @Body() body: { currentPassword?: unknown; newPassword?: unknown },
+  ) {
+    return this.accounts.changePassword(authorization, body);
   }
 }
 
@@ -66,6 +75,47 @@ export class OfficersController {
   ) {
     await this.requireAdmin(authorization);
     return this.accounts.inviteOfficer(body);
+  }
+
+  @Post('routes')
+  @Header('Cache-Control', 'no-store')
+  async createRoute(
+    @Headers('authorization') authorization: string | undefined,
+    @Body() body: { name?: unknown },
+  ) {
+    await this.requireAdmin(authorization);
+    return this.accounts.createRoute(body);
+  }
+
+  @Delete('routes/:id')
+  @HttpCode(204)
+  async deleteRoute(
+    @Headers('authorization') authorization: string | undefined,
+    @Param('id') id: string,
+  ) {
+    await this.requireAdmin(authorization);
+    return this.accounts.deleteRoute(id);
+  }
+
+  @Patch(':id/route')
+  @Header('Cache-Control', 'no-store')
+  async updateRoute(
+    @Headers('authorization') authorization: string | undefined,
+    @Param('id') id: string,
+    @Body() body: { routeId?: unknown },
+  ) {
+    await this.requireAdmin(authorization);
+    return this.accounts.updateOfficerRoute(id, body);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  async removeOfficer(
+    @Headers('authorization') authorization: string | undefined,
+    @Param('id') id: string,
+  ) {
+    await this.requireAdmin(authorization);
+    return this.accounts.deleteOfficer(id);
   }
 
   private async requireAdmin(authorization?: string) {

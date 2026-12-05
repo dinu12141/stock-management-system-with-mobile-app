@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, Header, Headers, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { AccountsService } from './accounts.service';
 import { DatabaseService } from './database.service';
 
@@ -33,7 +33,7 @@ export class StockController {
     const search = typeof q === 'string' ? q.trim().slice(0, 100) : '';
     const pageNumber = Math.min(10000, Math.max(1, Math.trunc(Number(page)) || 1));
     const { rows } = await this.database.pool.query(`
-      SELECT p.sku, p.name, p.barcode, p.category, p.pack_size AS "packSize", p.available, p.price_cents AS "priceCents",
+      SELECT p.sku, p.name, p.barcode, p.category, p.pack_size AS "packSize", COALESCE(p.unit_name, 'Carton') AS "unitName", p.available, p.price_cents AS "priceCents",
         (COALESCE((SELECT sum(b.available) FROM field_stock_balances b WHERE b.sku = p.sku), 0) +
          COALESCE((SELECT sum(t.quantity) FROM stock_transfers t WHERE t.sku = p.sku), 0) -
          COALESCE((SELECT sum(i.legacy_units) FROM invoice_lines i WHERE i.sku = p.sku AND i.legacy_units > 0), 0))::text AS "fieldStock",
@@ -56,11 +56,165 @@ export class StockController {
   @Header('Cache-Control', 'no-store')
   async stockOptions(@Headers('authorization') authorization?: string) {
     await this.requireRole('admin', authorization);
-    const [locations, categories] = await Promise.all([
+    const [locations, categories, units] = await Promise.all([
       this.database.pool.query('SELECT id, name FROM field_stock_locations ORDER BY name'),
       this.database.pool.query<{ category: string }>('SELECT DISTINCT category FROM warehouse_products WHERE category IS NOT NULL ORDER BY category'),
+      this.database.pool.query<{ id: string; name: string }>('SELECT id, name FROM stock_units ORDER BY name'),
     ]);
-    return { locations: locations.rows, categories: categories.rows.map(({ category }) => category) };
+    return {
+      locations: locations.rows,
+      categories: categories.rows.map(({ category }) => category),
+      units: units.rows,
+    };
+  }
+
+  @Post('stock/units')
+  @Header('Cache-Control', 'no-store')
+  async createUnit(
+    @Headers('authorization') authorization: string | undefined,
+    @Body() body?: { name?: unknown },
+  ) {
+    await this.requireRole('admin', authorization);
+    const name = typeof body?.name === 'string' ? body.name.trim().slice(0, 40) : '';
+    if (!name || name.includes('\0')) throw new BadRequestException('Enter a valid unit name.');
+    const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `unit-${randomUUID().slice(0, 6)}`;
+    try {
+      const { rows: [unit] } = await this.database.pool.query<{ id: string; name: string }>(
+        'INSERT INTO stock_units (id, name) VALUES ($1, $2) RETURNING id, name',
+        [id, name],
+      );
+      return unit;
+    } catch {
+      throw new ConflictException('That unit already exists.');
+    }
+  }
+
+  @Delete('stock/units/:id')
+  @HttpCode(204)
+  async deleteUnit(
+    @Headers('authorization') authorization: string | undefined,
+    @Param('id') id: string,
+  ) {
+    await this.requireRole('admin', authorization);
+    const cleanId = id.trim().toLowerCase();
+    if (cleanId === 'carton' || cleanId === 'piece') {
+      throw new ConflictException('Default Carton and Piece units cannot be removed.');
+    }
+    const result = await this.database.pool.query('DELETE FROM stock_units WHERE id = $1', [cleanId]);
+    if (!result.rowCount) throw new BadRequestException('Unit not found.');
+  }
+
+  @Post('stock/products')
+  @Header('Cache-Control', 'no-store')
+  async createProduct(
+    @Headers('authorization') authorization: string | undefined,
+    @Body() body?: {
+      sku?: unknown;
+      name?: unknown;
+      category?: unknown;
+      unitName?: unknown;
+      packSize?: unknown;
+      priceCents?: unknown;
+      available?: unknown;
+    },
+  ) {
+    await this.requireRole('admin', authorization);
+    const sku = typeof body?.sku === 'string' ? body.sku.trim().toUpperCase().slice(0, 60) : '';
+    const name = typeof body?.name === 'string' ? body.name.trim().slice(0, 120) : '';
+    const category = typeof body?.category === 'string' ? body.category.trim().slice(0, 80) : '';
+    const unitName = typeof body?.unitName === 'string' && body.unitName.trim() ? body.unitName.trim().slice(0, 40) : 'Carton';
+    const packSize = Number(body?.packSize ?? 1);
+    const available = Number(body?.available ?? 0);
+    const rawPrice = body?.priceCents;
+    const priceCents = rawPrice === null || rawPrice === undefined || rawPrice === '' ? null : Number(rawPrice);
+
+    if (!sku || sku.includes('\0') || !name || name.includes('\0') ||
+        !Number.isInteger(packSize) || packSize < 1 || packSize > maxUnits ||
+        !Number.isInteger(available) || available < 0 || available > maxUnits ||
+        (priceCents !== null && (!Number.isInteger(priceCents) || priceCents < 1 || priceCents > maxUnits))) {
+      throw new BadRequestException('Enter a valid SKU, item name, pack size, stock quantity, and optional price.');
+    }
+    try {
+      const { rows: [product] } = await this.database.pool.query(`
+        INSERT INTO warehouse_products (sku, name, pack_size, available, category, unit_name, price_cents)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        RETURNING sku, name, category, pack_size AS "packSize", unit_name AS "unitName", available, price_cents AS "priceCents"
+      `, [sku, name, packSize, available, category || null, unitName, priceCents]);
+      return product;
+    } catch {
+      throw new ConflictException(`SKU "${sku}" already exists.`);
+    }
+  }
+
+  @Patch('stock/products/:sku')
+  @Header('Cache-Control', 'no-store')
+  async updateProduct(
+    @Headers('authorization') authorization: string | undefined,
+    @Param('sku') currentSku: string,
+    @Body() body?: {
+      name?: unknown;
+      category?: unknown;
+      unitName?: unknown;
+      packSize?: unknown;
+      priceCents?: unknown;
+      available?: unknown;
+    },
+  ) {
+    await this.requireRole('admin', authorization);
+    const sku = currentSku.trim();
+    const name = typeof body?.name === 'string' ? body.name.trim().slice(0, 120) : '';
+    const category = typeof body?.category === 'string' ? body.category.trim().slice(0, 80) : '';
+    const unitName = typeof body?.unitName === 'string' && body.unitName.trim() ? body.unitName.trim().slice(0, 40) : 'Carton';
+    const packSize = Number(body?.packSize ?? 1);
+    const available = Number(body?.available ?? 0);
+    const rawPrice = body?.priceCents;
+    const priceCents = rawPrice === null || rawPrice === undefined || rawPrice === '' ? null : Number(rawPrice);
+
+    if (!sku || !name || name.includes('\0') ||
+        !Number.isInteger(packSize) || packSize < 1 || packSize > maxUnits ||
+        !Number.isInteger(available) || available < 0 || available > maxUnits ||
+        (priceCents !== null && (!Number.isInteger(priceCents) || priceCents < 1 || priceCents > maxUnits))) {
+      throw new BadRequestException('Enter a valid item name, pack size, stock quantity, and optional price.');
+    }
+
+    const { rows: [updated] } = await this.database.pool.query(`
+      UPDATE warehouse_products
+      SET name = $2, category = $3, unit_name = $4, pack_size = $5, available = $6, price_cents = $7
+      WHERE sku = $1
+      RETURNING sku, name, category, pack_size AS "packSize", unit_name AS "unitName", available, price_cents AS "priceCents"
+    `, [sku, name, category || null, unitName, packSize, available, priceCents]);
+    if (!updated) throw new BadRequestException('Product not found.');
+    return updated;
+  }
+
+  @Delete('stock/products/:sku')
+  @HttpCode(204)
+  async deleteProduct(
+    @Headers('authorization') authorization: string | undefined,
+    @Param('sku') rawSku: string,
+  ) {
+    await this.requireRole('admin', authorization);
+    const sku = rawSku.trim();
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const usedInInvoices = await client.query('SELECT 1 FROM invoice_lines WHERE sku = $1 LIMIT 1', [sku]);
+      if (usedInInvoices.rowCount) {
+        throw new ConflictException('Cannot delete an item that already appears on issued invoices.');
+      }
+      await client.query('DELETE FROM sale_return_lines WHERE sku = $1', [sku]);
+      await client.query('DELETE FROM stock_posting_lines WHERE sku = $1', [sku]);
+      await client.query('DELETE FROM stock_transfers WHERE sku = $1', [sku]);
+      await client.query('DELETE FROM field_stock_balances WHERE sku = $1', [sku]);
+      const result = await client.query('DELETE FROM warehouse_products WHERE sku = $1', [sku]);
+      if (!result.rowCount) throw new BadRequestException('Product not found.');
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   @Post('stock/postings')
@@ -79,10 +233,10 @@ export class StockController {
       const { sku, quantity, unit } = line ?? {};
       if (typeof sku !== 'string' || !sku || sku.length > 100 || sku.includes('\0') ||
           typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 1 || quantity > maxUnits ||
-          (unit !== 'carton' && unit !== 'piece')) {
+          typeof unit !== 'string' || !unit || unit.length > 40 || unit.includes('\0')) {
         throw new BadRequestException('Enter a valid product, quantity and unit for each item.');
       }
-      return { sku, quantity, unit };
+      return { sku, quantity, unit: unit.trim().toLowerCase() };
     }).sort((left, right) => left.sku < right.sku ? -1 : left.sku > right.sku ? 1 : 0);
     if (new Set(items.map(({ sku }) => sku)).size !== items.length) {
       throw new BadRequestException('Use one line per product.');
@@ -120,7 +274,7 @@ export class StockController {
       for (const item of items) {
         const { rows: [product] } = await client.query('SELECT pack_size FROM warehouse_products WHERE sku = $1 FOR UPDATE', [item.sku]);
         if (!product) throw new BadRequestException('A selected product no longer exists.');
-        const units = item.quantity * (item.unit === 'carton' ? product.pack_size : 1);
+        const units = item.quantity * (item.unit === 'piece' ? 1 : product.pack_size);
         if (units > maxUnits) throw new BadRequestException('The number of pieces exceeds the supported quantity.');
         if (kind === 'transfer') {
           const result = await client.query(
@@ -156,7 +310,7 @@ export class StockController {
   async transfers(@Headers('authorization') authorization?: string) {
     await this.requireRole('admin', authorization);
     const [products, latest] = await Promise.all([
-      this.database.pool.query('SELECT sku, name, pack_size AS "packSize", available FROM warehouse_products ORDER BY name'),
+      this.database.pool.query('SELECT sku, name, pack_size AS "packSize", COALESCE(unit_name, \'Carton\') AS "unitName", available FROM warehouse_products ORDER BY name'),
       this.database.pool.query(`
         SELECT * FROM (
           SELECT t.id, a.display_name AS officer, NULL::text AS location, p.name AS product,

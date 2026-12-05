@@ -49,6 +49,7 @@ data class SyncItemResult(
 data class SyncResponsePayload(
     val serverTime: String,
     val nextReceiptSeq: Int,
+    val updatedRoute: String? = null,
     val customerResults: List<SyncItemResult>,
     val saleResults: List<SyncItemResult>,
     val collectionResults: List<SyncItemResult>,
@@ -887,6 +888,10 @@ class StocklineDatabase private constructor(context: Context) :
     @Synchronized
     fun applySyncResult(officerId: String, payload: SyncResponsePayload) {
         inTransaction { db ->
+            if (!payload.updatedRoute.isNullOrBlank()) {
+                val routeValues = ContentValues().apply { put("route", payload.updatedRoute) }
+                db.update("officer_sessions", routeValues, "officer_id = ?", arrayOf(officerId))
+            }
             for (result in payload.customerResults) {
                 val values = ContentValues().apply {
                     if (result.synced) {

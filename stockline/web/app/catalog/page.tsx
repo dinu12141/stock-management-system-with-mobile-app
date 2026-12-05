@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { apiRequest, readSessionToken, requireAdminSession } from "../api-client";
-import type { StockProduct } from "../stock-posting-form";
 import { WorkspaceLayout } from "../workspace-layout";
 import { ProductPriceForm } from "./price-form";
+import { AddNewProductPanel, ProductRowActions, type CatalogProduct, type StockUnit } from "./product-row-actions";
 
 type Catalog = {
-  products: (StockProduct & { fieldStock: string; priceCents: number | null })[];
+  products: CatalogProduct[];
   page: number;
   total: number;
 };
@@ -20,18 +20,21 @@ export default async function CatalogPage({ searchParams }: {
     q, category: typeof filters.category === "string" ? filters.category.slice(0, 100) : "",
     location: typeof filters.location === "string" ? filters.location.slice(0, 100) : "",
   };
-  const [, { products, page, total }, { locations, categories }] = await Promise.all([
+  const [, { products, page, total }, { locations, categories, units }] = await Promise.all([
     requireAdminSession(),
     apiRequest<Catalog>(`stock?${new URLSearchParams({ ...values, page: requestedPage })}`, { token }),
-    apiRequest<{ locations: { id: string; name: string }[]; categories: string[] }>("stock/options", { token }),
+    apiRequest<{ locations: { id: string; name: string }[]; categories: string[]; units: StockUnit[] }>("stock/options", { token }),
   ]);
   const pageLink = (number: number) => `/catalog?${new URLSearchParams({ ...values, page: String(number) })}`;
 
   return (
     <WorkspaceLayout current="catalog">
       <div className="page-heading">
-        <div><h1>Catalog &amp; stock</h1><p>Manage wholesale products and stock held by the warehouse or field locations.</p></div>
-        <Link className="button primary" href="/catalog/stock/add">＋ Add stock</Link>
+        <div><h1>Catalog &amp; stock</h1><p>Manage wholesale products, units, prices and stock held by the warehouse or field locations.</p></div>
+        <div className="catalog-links">
+          <AddNewProductPanel units={units} />
+          <Link className="button primary" href="/catalog/stock/add">＋ Add stock</Link>
+        </div>
       </div>
       {filters.posted === "1" && <p className="form-message success" role="status">Stock posted.</p>}
       {typeof filters.imported === "string" && /^\d{1,5}$/.test(filters.imported) &&
@@ -53,13 +56,14 @@ export default async function CatalogPage({ searchParams }: {
         <h2>Products</h2>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Product</th><th>SKU</th><th>Unit / pack</th><th>Main Warehouse</th><th>Field stock</th><th>Status</th><th>Selling price</th></tr></thead>
+            <thead><tr><th>Product</th><th>SKU</th><th>Unit / pack</th><th>Main Warehouse</th><th>Field stock</th><th>Status</th><th>Selling price</th><th>Actions</th></tr></thead>
             <tbody>{products.map((product) => (
               <tr key={product.sku}>
-                <th scope="row">{product.name}</th><td>{product.sku}</td><td>Carton / {product.packSize} pcs</td>
+                <th scope="row">{product.name}</th><td>{product.sku}</td><td>{product.unitName || "Carton"} / {product.packSize} pcs</td>
                 <td>{product.available.toLocaleString("en-LK")} pcs</td><td>{BigInt(product.fieldStock).toLocaleString("en-LK")} pcs</td>
                 <td><span className={`status-badge${product.available ? "" : " empty-stock"}`}>{product.available ? "In stock" : "Warehouse empty"}</span></td>
                 <td><ProductPriceForm key={product.priceCents} sku={product.sku} priceCents={product.priceCents} /></td>
+                <td><ProductRowActions product={product} units={units} /></td>
               </tr>
             ))}</tbody>
           </table>
