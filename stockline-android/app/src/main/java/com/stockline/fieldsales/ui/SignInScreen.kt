@@ -113,169 +113,179 @@ fun SignInScreen(
     var debugApiUrl by remember { mutableStateOf(StocklineApiClient.resolveBaseUrl(database)) }
 
     Scaffold(containerColor = Color(0xFFEAF5EE)) { insets ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(insets)
-                .imePadding()
-                .verticalScroll(rememberScrollState()),
+                .imePadding(),
         ) {
-            Box(
+            SignInLandscapeFooter(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color(0xFF06251D), Color(0xFF0A392C), Color(0xFF0E4D3B)),
-                        ),
-                    ),
-            ) {
-                // Soft emerald wave arcs in top backdrop
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    drawCircle(
-                        color = Color(0x2835B67C),
-                        radius = size.width * 0.48f,
-                        center = Offset(size.width * 0.08f, size.height * 0.04f),
-                    )
-                    drawCircle(
-                        color = Color(0x22269966),
-                        radius = size.width * 0.44f,
-                        center = Offset(size.width * 0.96f, size.height * 0.62f),
-                    )
-                    val bottomCurve = Path().apply {
-                        moveTo(0f, size.height * 0.88f)
-                        quadraticTo(size.width * 0.5f, size.height * 1.02f, size.width, size.height * 0.88f)
-                        lineTo(size.width, size.height)
-                        lineTo(0f, size.height)
-                        close()
-                    }
-                    drawPath(bottomCurve, color = Color(0xFFEAF5EE))
-                }
+                    .align(Alignment.BottomCenter)
+                    .height(78.dp),
+            )
 
-                Column(
+            Column(
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 54.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0xFF06251D), Color(0xFF0A392C), Color(0xFF0E4D3B)),
+                            ),
+                        ),
                 ) {
-                    Surface(
-                        color = Color.White,
-                        shape = RoundedCornerShape(16.dp),
-                        shadowElevation = 6.dp,
-                        modifier = Modifier.size(62.dp),
-                    ) {
-                        Box(modifier = Modifier.padding(7.dp), contentAlignment = Alignment.Center) {
-                            Image(
-                                painter = painterResource(R.drawable.cosmo_icon),
-                                contentDescription = "Cosmo Stock Management logo",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Fit,
-                            )
+                    // Soft emerald wave arcs in top backdrop
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        drawCircle(
+                            color = Color(0x2835B67C),
+                            radius = size.width * 0.48f,
+                            center = Offset(size.width * 0.08f, size.height * 0.04f),
+                        )
+                        drawCircle(
+                            color = Color(0x22269966),
+                            radius = size.width * 0.44f,
+                            center = Offset(size.width * 0.96f, size.height * 0.62f),
+                        )
+                        val bottomCurve = Path().apply {
+                            moveTo(0f, size.height * 0.86f)
+                            quadraticTo(size.width * 0.5f, size.height * 1.02f, size.width, size.height * 0.86f)
+                            lineTo(size.width, size.height)
+                            lineTo(0f, size.height)
+                            close()
                         }
+                        drawPath(bottomCurve, color = Color(0xFFEAF5EE))
                     }
 
-                    Text(
-                        text = buildAnnotatedString {
-                            withStyle(SpanStyle(color = Color.White)) { append("Cosmo ") }
-                            withStyle(SpanStyle(color = Color(0xFF7DF0A0))) { append("Stock ") }
-                            withStyle(SpanStyle(color = Color.White)) { append("Management") }
-                        },
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                    )
-
-                    Text(
-                        text = "COSMOSL · FIELD SALES",
-                        fontSize = 11.sp,
-                        letterSpacing = 2.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF9DEAB8),
-                    )
-
-                    Text(
-                        text = "Bill offline in the field. Sync when signal returns.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFD0E2DA),
-                        textAlign = TextAlign.Center,
-                    )
-
-                    Spacer(Modifier.height(2.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 36.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        GlassFeaturePill(
-                            icon = Icons.Default.CloudOff,
-                            title = "Offline Billing",
-                            subtitle = "Create bills without internet",
-                            modifier = Modifier.weight(1f),
+                        Surface(
+                            color = Color.White,
+                            shape = RoundedCornerShape(14.dp),
+                            shadowElevation = 6.dp,
+                            modifier = Modifier.size(50.dp),
+                        ) {
+                            Box(modifier = Modifier.padding(6.dp), contentAlignment = Alignment.Center) {
+                                Image(
+                                    painter = painterResource(R.drawable.cosmo_icon),
+                                    contentDescription = "Cosmo Stock Management logo",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Fit,
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = buildAnnotatedString {
+                                withStyle(SpanStyle(color = Color.White)) { append("Cosmo ") }
+                                withStyle(SpanStyle(color = Color(0xFF7DF0A0))) { append("Stock ") }
+                                withStyle(SpanStyle(color = Color.White)) { append("Management") }
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
                         )
-                        VerticalDivider(
-                            color = Color(0x3883F2A2),
-                            modifier = Modifier.height(34.dp),
+
+                        Text(
+                            text = "COSMOSL · FIELD SALES",
+                            fontSize = 10.sp,
+                            letterSpacing = 1.8.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF9DEAB8),
                         )
-                        GlassFeaturePill(
-                            icon = Icons.Default.Print,
-                            title = "ESC/POS Print",
-                            subtitle = "Bluetooth & Classic printers",
-                            modifier = Modifier.weight(1f),
+
+                        Text(
+                            text = "Bill offline in the field. Sync when signal returns.",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontSize = 11.sp,
+                            color = Color(0xFFD0E2DA),
+                            textAlign = TextAlign.Center,
                         )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            GlassFeaturePill(
+                                icon = Icons.Default.CloudOff,
+                                title = "Offline Billing",
+                                subtitle = "Create bills without internet",
+                                modifier = Modifier.weight(1f),
+                            )
+                            VerticalDivider(
+                                color = Color(0x3883F2A2),
+                                modifier = Modifier.height(30.dp),
+                            )
+                            GlassFeaturePill(
+                                icon = Icons.Default.Print,
+                                title = "ESC/POS Print",
+                                subtitle = "Bluetooth & Classic printers",
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
-            }
 
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .offset(y = (-34).dp)
-                    .padding(horizontal = 18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = BorderStroke(1.dp, Color(0xFFD3E6DC)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
-                shape = RoundedCornerShape(26.dp),
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .offset(y = (-24).dp)
+                        .padding(horizontal = 16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, Color(0xFFD3E6DC)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+                    shape = RoundedCornerShape(24.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(Color(0xFFDDF5E6)),
-                            contentAlignment = Alignment.Center,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Person,
-                                contentDescription = null,
-                                tint = StocklineColors.PrimaryGreen,
-                                modifier = Modifier.size(24.dp),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(Color(0xFFDDF5E6)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = null,
+                                    tint = StocklineColors.PrimaryGreen,
+                                    modifier = Modifier.size(21.dp),
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = "Officer Sign In",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = StocklineColors.ForestGreen,
+                                )
+                                Text(
+                                    text = "Sign in once to download van stock & customers.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontSize = 11.sp,
+                                    color = StocklineColors.MutedText,
+                                    lineHeight = 14.sp,
+                                )
+                            }
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = "Officer Sign In",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = StocklineColors.ForestGreen,
-                            )
-                            Text(
-                                text = "Sign in online once to download your van stock, customer list, and device receipt allotment.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = StocklineColors.MutedText,
-                                lineHeight = 16.sp,
-                            )
-                        }
-                    }
 
-                    HorizontalDivider(color = Color(0xFFEAF2ED))
+                        HorizontalDivider(color = Color(0xFFEAF2ED))
 
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(
@@ -392,8 +402,8 @@ fun SignInScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
-                            .clip(RoundedCornerShape(26.dp))
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(23.dp))
                             .background(buttonBrush)
                             .clickable(enabled = signInEnabled) {
                                 busy = true
@@ -472,12 +482,12 @@ fun SignInScreen(
 
                     OutlinedButton(
                         onClick = onOpenPrinterTest,
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(20.dp),
                         border = BorderStroke(1.dp, Color(0xFFCADFD4)),
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
                             .fillMaxWidth(0.76f)
-                            .height(42.dp),
+                            .height(38.dp),
                     ) {
                         Icon(Icons.Default.Print, contentDescription = null, tint = StocklineColors.PrimaryGreen, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(8.dp))
@@ -513,12 +523,9 @@ fun SignInScreen(
                     }
                 }
             }
-
-            SignInLandscapeFooter(
-                modifier = Modifier.offset(y = (-24).dp),
-            )
         }
     }
+}
 }
 
 @Composable
