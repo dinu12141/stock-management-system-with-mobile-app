@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   color-scheme: light;
   color: #132c25;
   background: #f0f5f2;
@@ -29,12 +29,12 @@ button:disabled { cursor: wait; opacity: 0.7; }
 .card { border: 1px solid var(--border); border-radius: 0.85rem; background: var(--panel); padding: 1.35rem; }
 .login { display: grid; grid-template-columns: minmax(20rem, 44%) 1fr; min-height: 100vh; }
 .brand small { display: block; font-size: 0.48em; text-transform: uppercase; letter-spacing: 0.06em; }
-.login-brand { display: flex; flex-direction: column; justify-content: space-between; gap: 2rem; background: var(--forest); color: #fff; padding: clamp(2rem, 4.5vw, 4rem); }
+.login-brand { display: flex; flex-direction: column; justify-content: space-between; gap: 2rem; background: linear-gradient(90deg, rgba(9, 46, 37, 0.88) 0%, rgba(9, 46, 37, 0.58) 58%, rgba(9, 46, 37, 0.36) 100%), url("/login-bg.jpg") center / cover no-repeat var(--forest); color: #fff; padding: clamp(2rem, 4.5vw, 4rem); }
 .login-intro h2 { font-size: clamp(2rem, 3.5vw, 3.5rem); line-height: 1.18; letter-spacing: -0.035em; }
 .login-intro p { margin-top: 1.5rem; max-width: 30ch; color: #d0e2da; }
 .login-brand > small { color: #bfd2ca; }
 .login-features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; }
-.login-features span { display: flex; align-items: end; min-height: 4.5rem; padding: 0.75rem; border: 1px solid #2b574a; border-radius: 0.55rem; background: #153f34; font-size: 0.75rem; font-weight: 650; }
+.login-features span { display: flex; align-items: end; min-height: 4.5rem; padding: 0.75rem; border: 1px solid rgba(185, 230, 107, 0.28); border-radius: 0.55rem; background: rgba(9, 46, 37, 0.74); backdrop-filter: blur(8px); font-size: 0.75rem; font-weight: 650; }
 .login-panel { display: grid; place-items: center; padding: 2rem; }
 .login-card { width: min(100%, 32rem); padding: clamp(1.5rem, 4vw, 2.75rem); }
 .login-card h1 { margin: 1rem 0 0.45rem; font-size: clamp(1.6rem, 2.4vw, 2.25rem); }
