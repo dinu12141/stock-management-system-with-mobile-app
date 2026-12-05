@@ -1,13 +1,13 @@
 {
   "version": 2,
   "framework": null,
-  "buildCommand": "",
+  "buildCommand": "npm run build",
   "rewrites": [
     { "source": "/(.*)", "destination": "/api/index" }
   ],
   "functions": {
-    "api/index.ts": {
-      "includeFiles": "migrations/**"
+    "api/index.js": {
+      "includeFiles": "{dist/**,migrations/**}"
     }
   }
 }
