@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { apiRequest, requireAdminSession, type Officer } from "../api-client";
+import { apiRequest, readSessionToken, requireAdminSession, type Officer } from "../api-client";
 
 const statusNames = { active: "Active", pending: "Setup pending", disabled: "Access disabled" };
 
@@ -8,9 +8,11 @@ export default async function OfficersPage({
 }: {
   searchParams: Promise<{ q?: string | string[]; status?: string | string[]; route?: string | string[] }>;
 }) {
-  const { token } = await requireAdminSession();
-  const params = await searchParams;
-  const officers = await apiRequest<Officer[]>("officers", { token });
+  const [token, params] = await Promise.all([readSessionToken(), searchParams]);
+  const [, officers] = await Promise.all([
+    requireAdminSession(),
+    apiRequest<Officer[]>("officers", { token }),
+  ]);
   const query = typeof params.q === "string" ? params.q.trim().slice(0, 100) : "";
   const search = query.toLowerCase();
   const routes = [...new Set(officers.flatMap(({ route }) => route ? [route] : []))].sort();

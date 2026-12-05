@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { apiRequest, requireAdminSession } from "../api-client";
+import { apiRequest, readSessionToken, requireAdminSession } from "../api-client";
 import { WorkspaceLayout } from "../workspace-layout";
 import { invoiceNumber, lkr, net, shiftedDay, today, type Invoice, type Report } from "../sales-data";
 import { SalesBars } from "../reports/report-page";
@@ -8,9 +8,10 @@ const number = new Intl.NumberFormat("en-LK");
 const businessDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: "Asia/Colombo" });
 
 export default async function OverviewPage() {
-  const { token } = await requireAdminSession();
+  const token = await readSessionToken();
   const day = today();
-  const [{ activeSkus, warehouseEmpty }, report, sales] = await Promise.all([
+  const [, { activeSkus, warehouseEmpty }, report, sales] = await Promise.all([
+    requireAdminSession(),
     apiRequest<{ activeSkus: number; warehouseEmpty: number }>("overview", { token }),
     apiRequest<Report>(`reports?from=${shiftedDay(day, -6)}&to=${day}`, { token }),
     apiRequest<{ invoices: Invoice[] }>("sales", { token }),

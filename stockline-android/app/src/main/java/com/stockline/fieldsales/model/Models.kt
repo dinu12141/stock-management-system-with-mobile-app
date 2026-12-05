@@ -148,9 +148,53 @@ data class SyncSummary(
         get() = pendingCustomers + pendingSales + pendingCollections
 }
 
+enum class PaperWidth(
+    val columns: Int,
+    val label: String,
+    val summary: String,
+) {
+    MM_58(32, "58mm", "32 cols · 2\" pocket thermal"),
+    MM_76(42, "76mm", "42 cols · 3\" compact / impact"),
+    MM_80(48, "80mm", "48 cols · 3\" standard thermal"),
+    MM_110(64, "110mm", "64 cols · 4\" wide mobile"),
+    ;
+
+    companion object {
+        fun fromColumns(columns: Int): PaperWidth =
+            entries.minByOrNull { kotlin.math.abs(it.columns - columns) } ?: MM_58
+
+        fun guessForPrinterName(name: String): PaperWidth {
+            val n = name.uppercase()
+            return when {
+                listOf("110", "410", "ZQ5", "4INCH", "4\"", "R410", "SP40").any { n.contains(it) } -> MM_110
+                listOf("80", "P80", "T300", "T88", "R310", "Q200", "N160", "TM-T", "TM-P8", "TSP").any { n.contains(it) } -> MM_80
+                listOf("76", "U220", "SP7", "42COL").any { n.contains(it) } -> MM_76
+                else -> MM_58
+            }
+        }
+    }
+}
+
+enum class PrinterTransport(val key: String, val label: String) {
+    AUTO("AUTO", "Auto (Classic + BLE)"),
+    CLASSIC("CLASSIC", "Classic SPP"),
+    BLE("BLE", "BLE GATT"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): PrinterTransport =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: AUTO
+    }
+}
+
 data class SavedPrinter(
     val name: String,
     val address: String,
+    val paperColumns: Int = 32,
+    val escPosStyled: Boolean = true,
+    val autoCut: Boolean = false,
+    val extraFeedLines: Int = 3,
+    val transport: String = PrinterTransport.AUTO.key,
 )
 
 object MoneyFormat {

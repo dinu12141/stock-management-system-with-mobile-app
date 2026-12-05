@@ -1,20 +1,26 @@
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
-import { ApiError, apiRequest, requireAdminSession } from "../api-client";
+import { ApiError, apiRequest, readSessionToken, requireAdminSession } from "../api-client";
 import { invoiceNumber, type Invoice, type Receipt } from "../sales-data";
 import { ReturnForm } from "../sales/invoice-adjustments";
 import { WorkspaceLayout } from "../workspace-layout";
 
 export default async function ReturnsPage({ searchParams }: { searchParams: Promise<{ q?: string; invoice?: string }> }) {
-  const { token } = await requireAdminSession();
-  const { q, invoice } = await searchParams;
+  const [token, { q, invoice }] = await Promise.all([readSessionToken(), searchParams]);
   const search = typeof q === "string" ? q.trim().slice(0, 100) : "";
-  const selected = typeof invoice === "string" && /^[0-9a-f-]{36}$/i.test(invoice)
-    ? await apiRequest<Receipt>(`sales/${invoice}`, { token }).catch(error => {
-        if (error instanceof ApiError && [400, 404].includes(error.status)) return null;
-        throw error;
-      }) : null;
-  const matching = !selected ? await apiRequest<{ invoices: Invoice[] }>(`sales?${new URLSearchParams({ q: search })}`, { token }) : null;
+  const isSelectedInvoice = typeof invoice === "string" && /^[0-9a-f-]{36}$/i.test(invoice);
+  const [, selected, matching] = await Promise.all([
+    requireAdminSession(),
+    isSelectedInvoice
+      ? apiRequest<Receipt>(`sales/${invoice}`, { token }).catch(error => {
+          if (error instanceof ApiError && [400, 404].includes(error.status)) return null;
+          throw error;
+        })
+      : Promise.resolve(null),
+    !isSelectedInvoice
+      ? apiRequest<{ invoices: Invoice[] }>(`sales?${new URLSearchParams({ q: search })}`, { token })
+      : Promise.resolve(null),
+  ]);
   const id = randomUUID();
   return (
     <WorkspaceLayout current="returns">

@@ -5,6 +5,7 @@ import com.stockline.fieldsales.model.CustomerValidator
 import com.stockline.fieldsales.model.LocalCollectionRecord
 import com.stockline.fieldsales.model.LocalSaleRecord
 import com.stockline.fieldsales.model.MoneyFormat
+import com.stockline.fieldsales.model.PaperWidth
 import com.stockline.fieldsales.model.PaymentMethod
 import com.stockline.fieldsales.model.SaleLineRecord
 import com.stockline.fieldsales.model.StockItem
@@ -138,5 +139,50 @@ class OfflineDomainTests {
         assertTrue(text.contains("300.00"))
         assertTrue(text.contains("450.00"))
         assertTrue(text.lineSequence().all { it.length <= 32 })
+    }
+
+    @Test
+    fun adaptsReceiptWidthFor58mm76mm80mmAnd110mmPrinters() {
+        assertEquals(PaperWidth.MM_58, PaperWidth.guessForPrinterName("MPT-II"))
+        assertEquals(PaperWidth.MM_76, PaperWidth.guessForPrinterName("Epson TM-U220"))
+        assertEquals(PaperWidth.MM_80, PaperWidth.guessForPrinterName("Xprinter XP-80"))
+        assertEquals(PaperWidth.MM_110, PaperWidth.guessForPrinterName("Bixolon SPP-R410"))
+
+        val sale = LocalSaleRecord(
+            id = "00000000-0000-0000-0000-000000000020",
+            officerId = "officer-1",
+            customerId = "cust-1",
+            shopName = "Monaragala Super Stores & Wholesale",
+            shopArea = "Monaragala",
+            method = PaymentMethod.CREDIT,
+            totalCents = 150000L,
+            paidCents = 50000L,
+            receiptRef = "INV-D001-00020",
+            receiptSeq = 20,
+            occurredAt = "2026-12-05T09:00:00Z",
+            postedAt = null,
+            syncStatus = SyncStatus.PENDING,
+            syncError = null,
+            printCount = 0,
+            lastPrintStatus = null,
+            lines = listOf(SaleLineRecord("TEA-100", "Ceylon Black Tea 100g", 6, 25000)),
+        )
+
+        for (cols in listOf(32, 42, 48, 64)) {
+            val formatted = ReceiptFormatter.formatReceipt(sale, "Kasun Perera", isReprint = false, columns = cols)
+            assertTrue("All lines must fit $cols cols", formatted.lineSequence().all { it.length <= cols })
+            assertTrue(formatted.contains("COSMO STOCK MANAGEMENT"))
+            assertTrue(formatted.contains("LKR 1,500.00"))
+        }
+
+        val styledCutPayload = ReceiptFormatter.toAdaptiveEscPosBytes(
+            receiptText = ReceiptFormatter.formatReceipt(sale, "Kasun Perera", columns = 48),
+            columns = 48,
+            styled = true,
+            autoCut = true,
+        )
+        assertArrayEquals(byteArrayOf(0x1B, 0x40), styledCutPayload.copyOfRange(0, 2))
+        val tail = styledCutPayload.copyOfRange(styledCutPayload.size - 4, styledCutPayload.size)
+        assertArrayEquals(byteArrayOf(0x1D, 0x56, 0x42, 0x00), tail)
     }
 }

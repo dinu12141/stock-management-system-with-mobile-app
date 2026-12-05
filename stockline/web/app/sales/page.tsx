@@ -1,27 +1,37 @@
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
-import { ApiError, apiRequest, requireAdminSession, type Officer } from "../api-client";
+import { ApiError, apiRequest, readSessionToken, requireAdminSession, type Officer } from "../api-client";
 import { dateTime, invoiceNumber, lkr, type Invoice, type Receipt } from "../sales-data";
 import { WorkspaceLayout } from "../workspace-layout";
 import { AssignRecoveryForm, CollectionForm } from "./invoice-adjustments";
 
 export default async function SalesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { token } = await requireAdminSession();
-  const params = await searchParams;
+  const [token, params] = await Promise.all([readSessionToken(), searchParams]);
   const text = (name: string) => typeof params[name] === "string" ? params[name].slice(0, 100) : "";
   const filters = { q: text("q"), day: text("day"), officer: text("officer"), method: text("method"), area: text("area") };
   const query = (extra: Record<string, string> = {}) => new URLSearchParams({ ...filters, ...extra }).toString();
-  const [{ invoices, page, total }, officers, { areas }] = await Promise.all([
+  const reference = text("invoice");
+  const requestedInvoiceId = /^[0-9a-f-]{36}$/i.test(reference) ? reference : undefined;
+  const [, { invoices, page, total }, officers, { areas }, preloadedSelected] = await Promise.all([
+    requireAdminSession(),
     apiRequest<{ invoices: Invoice[]; total: number; page: number }>(`sales?${query({ page: text("page") })}`, { token }),
     apiRequest<Officer[]>("officers", { token }),
     apiRequest<{ areas: string[] }>("customers/options", { token }),
+    requestedInvoiceId
+      ? apiRequest<Receipt>(`sales/${requestedInvoiceId}`, { token }).catch(error => {
+          if (error instanceof ApiError && [400, 404].includes(error.status)) return null;
+          throw error;
+        })
+      : Promise.resolve(null),
   ]);
-  const reference = text("invoice");
-  const invoiceId = /^[0-9a-f-]{36}$/i.test(reference) ? reference : invoices[0]?.id;
-  const selected = invoiceId ? await apiRequest<Receipt>(`sales/${invoiceId}`, { token }).catch(error => {
-    if (error instanceof ApiError && [400, 404].includes(error.status)) return null;
-    throw error;
-  }) : null;
+  const selected = requestedInvoiceId
+    ? preloadedSelected
+    : invoices[0]?.id
+      ? await apiRequest<Receipt>(`sales/${invoices[0].id}`, { token }).catch(error => {
+          if (error instanceof ApiError && [400, 404].includes(error.status)) return null;
+          throw error;
+        })
+      : null;
   return (
     <WorkspaceLayout current="sales">
       <div className="page-heading">

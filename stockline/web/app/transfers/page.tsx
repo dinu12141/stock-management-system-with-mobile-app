@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { apiRequest, requireAdminSession, type Officer } from "../api-client";
+import { apiRequest, readSessionToken, requireAdminSession, type Officer } from "../api-client";
 import { WorkspaceLayout } from "../workspace-layout";
 import { StockPostingForm, type StockProduct } from "../stock-posting-form";
 
@@ -9,8 +9,9 @@ type TransferData = {
 };
 
 export default async function TransfersPage() {
-  const { token } = await requireAdminSession();
-  const [{ products, latest }, officers] = await Promise.all([
+  const token = await readSessionToken();
+  const [, { products, latest }, officers] = await Promise.all([
+    requireAdminSession(),
     apiRequest<TransferData>("transfers", { token }),
     apiRequest<Officer[]>("officers", { token }),
   ]);

@@ -18,6 +18,9 @@ export class DatabaseService implements OnApplicationShutdown {
     this.pool = new Pool({
       connectionString,
       connectionTimeoutMillis: 10000,
+      idleTimeoutMillis: 30000,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 10000,
       max: process.env.VERCEL ? 5 : 10,
       ssl: isLocal ? undefined : { rejectUnauthorized: false },
     });
@@ -36,14 +39,29 @@ export class DatabaseService implements OnApplicationShutdown {
   }
 
   private async runInitialize() {
+    const migrations = ['001_accounts', '002_stock_transfers', '003_officer_setup', '004_stock_postings', '005_catalog_imports', '006_customers', '007_sales', '008_mobile_offline_sync', '009_credit_recovery'];
+    try {
+      const [{ rows: appliedRows }, { rowCount: adminCount }] = await Promise.all([
+        this.pool.query<{ version: string }>('SELECT version FROM stockline_migrations'),
+        this.pool.query("SELECT 1 FROM accounts WHERE role = 'admin' LIMIT 1"),
+      ]);
+      const applied = new Set(appliedRows.map((row) => row.version));
+      if (migrations.every((version) => applied.has(version)) && (adminCount ?? 0) > 0) {
+        return;
+      }
+    } catch {
+      // Fresh database: fall through to locked initialization.
+    }
+
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(20261130, 1)');
       await client.query('CREATE TABLE IF NOT EXISTS stockline_migrations (version text PRIMARY KEY)');
-      for (const migration of ['001_accounts', '002_stock_transfers', '003_officer_setup', '004_stock_postings', '005_catalog_imports', '006_customers', '007_sales', '008_mobile_offline_sync', '009_credit_recovery']) {
-        const applied = await client.query('SELECT 1 FROM stockline_migrations WHERE version = $1', [migration]);
-        if (applied.rowCount === 0) {
+      const { rows: appliedRows } = await client.query<{ version: string }>('SELECT version FROM stockline_migrations');
+      const applied = new Set(appliedRows.map((row) => row.version));
+      for (const migration of migrations) {
+        if (!applied.has(migration)) {
           const fromDist = join(__dirname, '..', 'migrations', `${migration}.sql`);
           const fromCwd = join(process.cwd(), 'migrations', `${migration}.sql`);
           const migrationPath = existsSync(fromDist) ? fromDist : fromCwd;

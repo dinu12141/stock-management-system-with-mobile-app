@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { apiRequest, requireAdminSession } from "../api-client";
+import { apiRequest, readSessionToken, requireAdminSession } from "../api-client";
 import { WorkspaceLayout } from "../workspace-layout";
 
 type Customer = {
@@ -12,11 +12,11 @@ const postedAt = new Intl.DateTimeFormat("en-LK", { dateStyle: "medium", timeSty
 export default async function CustomersPage({ searchParams }: {
   searchParams: Promise<{ q?: string; area?: string; officer?: string; page?: string; customer?: string }>;
 }) {
-  const { token } = await requireAdminSession();
-  const query = await searchParams;
+  const [token, query] = await Promise.all([readSessionToken(), searchParams]);
   const text = (value?: string) => typeof value === "string" ? value.trim().slice(0, 100) : "";
   const values = { q: text(query.q), area: text(query.area), officer: text(query.officer), page: text(query.page) };
-  const [{ customers, page, total }, { areas, officers }] = await Promise.all([
+  const [, { customers, page, total }, { areas, officers }] = await Promise.all([
+    requireAdminSession(),
     apiRequest<{ customers: Customer[]; page: number; total: number }>(`customers?${new URLSearchParams(values)}`, { token }),
     apiRequest<{ areas: string[]; officers: { id: string; name: string }[] }>("customers/options", { token }),
   ]);

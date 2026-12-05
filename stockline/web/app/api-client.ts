@@ -80,6 +80,12 @@ export const getAdminSession = cache(async () => {
   }
 });
 
+export async function readSessionToken(): Promise<string> {
+  const token = (await cookies()).get(sessionCookie)?.value;
+  if (!token) redirect("/");
+  return token;
+}
+
 export async function requireAdminSession() {
   const session = await getAdminSession();
   if (!session) redirect("/");

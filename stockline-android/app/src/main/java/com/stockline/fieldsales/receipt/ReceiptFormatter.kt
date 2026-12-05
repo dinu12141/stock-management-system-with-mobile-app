@@ -6,6 +6,7 @@ import com.stockline.fieldsales.model.LocalSaleRecord
 import com.stockline.fieldsales.model.MoneyFormat
 import com.stockline.fieldsales.model.PaymentMethod
 import com.stockline.fieldsales.model.SyncStatus
+import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -19,92 +20,339 @@ object ReceiptFormatter {
         sale: LocalSaleRecord,
         officerName: String,
         isReprint: Boolean = false,
-    ): String = buildString {
-        appendLine("COSMO STOCK MANAGEMENT")
-        if (isReprint) {
-            appendLine("*** COPY / REPRINT ***")
+        columns: Int = 32,
+    ): String {
+        val width = columns.coerceIn(24, 80)
+        val dash = "-".repeat(width)
+        val doubleDash = if (width >= 40) "=".repeat(width) else dash
+        return buildString {
+            appendLine(centerText("COSMO STOCK MANAGEMENT", width))
+            if (width >= 40) {
+                appendLine(centerText("FIELD SALES & DISTRIBUTION", width))
+            }
+            if (isReprint) {
+                appendLine(centerText("*** COPY / REPRINT ***", width))
+            }
+            if (width >= 40) {
+                appendLine(doubleDash)
+                appendLine(formatLeftRight("Invoice:", sale.receiptRef, width))
+                appendLine(formatLeftRight("Date:", formatTimestamp(sale.occurredAt), width))
+            } else {
+                appendLine(cleanLine(sale.receiptRef, width))
+                appendLine(cleanLine("Date: ${formatTimestamp(sale.occurredAt)}", width))
+            }
+            wrapPrefixed("Officer: ", officerName, width).forEach { appendLine(it) }
+            wrapPrefixed("Shop: ", sale.shopName, width).forEach { appendLine(it) }
+            if (sale.shopArea.isNotBlank()) {
+                wrapPrefixed("Area: ", sale.shopArea, width).forEach { appendLine(it) }
+            }
+            appendLine(doubleDash)
+            if (width >= 40) {
+                appendLine(formatLeftRight("ITEM", "AMOUNT", width))
+                appendLine(dash)
+            }
+            for (line in sale.lines) {
+                val itemName = sanitizeText(line.name)
+                val qtyPrice = "${line.quantity} x ${MoneyFormat.formatLkr(line.priceCents.toLong())}"
+                val lineTotal = MoneyFormat.formatLkr(line.lineTotalCents)
+                if (width >= 48 && itemName.length + 2 + qtyPrice.length + 2 + lineTotal.length <= width) {
+                    val leftGap = (width - itemName.length - qtyPrice.length - lineTotal.length)
+                    val qtyPad = (leftGap * 0.45).toInt().coerceAtLeast(2)
+                    val amtPad = (leftGap - qtyPad).coerceAtLeast(2)
+                    appendLine(itemName + " ".repeat(qtyPad) + qtyPrice + " ".repeat(amtPad) + lineTotal)
+                } else {
+                    wrapWords(itemName, width).forEach { appendLine(it) }
+                    val indentedQty = if (width >= 40) "  $qtyPrice" else qtyPrice
+                    appendLine(formatLeftRight(indentedQty, lineTotal, width))
+                }
+            }
+            appendLine(doubleDash)
+            appendLine(formatLeftRight("Method:", sale.method.label.uppercase(), width))
+            appendLine(formatLeftRight("Total:", MoneyFormat.formatLkr(sale.totalCents), width))
+            val paidLabel = if (sale.method == PaymentMethod.CASH) "Paid:" else "Paid so far:"
+            appendLine(formatLeftRight(paidLabel, MoneyFormat.formatLkr(sale.effectivePaidCents), width))
+            if (sale.outstandingCents > 0L) {
+                appendLine(formatLeftRight("Balance:", MoneyFormat.formatLkr(sale.outstandingCents), width))
+            }
+            appendLine(dash)
+            val syncNote = when (sale.syncStatus) {
+                SyncStatus.SYNCED -> "Status: Synced"
+                SyncStatus.PENDING -> "Status: Offline (Pending Sync)"
+                SyncStatus.NEEDS_REVIEW -> "Status: Needs Review"
+            }
+            appendLine(cleanLine(syncNote, width))
+            appendLine(centerText("Thank you!", width))
+            appendLine()
+            appendLine()
+            appendLine()
         }
-        appendLine(cleanLine(sale.receiptRef))
-        appendLine("Date: ${formatTimestamp(sale.occurredAt)}")
-        appendLine("Officer: ${cleanLine(officerName, 23)}")
-        appendLine("Shop: ${cleanLine(sale.shopName, 26)}")
-        if (sale.shopArea.isNotBlank()) {
-            appendLine("Area: ${cleanLine(sale.shopArea, 26)}")
-        }
-        appendLine("--------------------------------")
-        for (line in sale.lines) {
-            appendLine(cleanLine(line.name))
-            val qtyPrice = "${line.quantity} x ${MoneyFormat.formatLkr(line.priceCents.toLong())}"
-            val lineTotal = MoneyFormat.formatLkr(line.lineTotalCents)
-            appendLine(formatLeftRight(qtyPrice, lineTotal))
-        }
-        appendLine("--------------------------------")
-        appendLine(formatLeftRight("Method:", sale.method.label.uppercase()))
-        appendLine(formatLeftRight("Total:", MoneyFormat.formatLkr(sale.totalCents)))
-        val paidLabel = if (sale.method == PaymentMethod.CASH) "Paid:" else "Paid so far:"
-        appendLine(formatLeftRight(paidLabel, MoneyFormat.formatLkr(sale.effectivePaidCents)))
-        if (sale.outstandingCents > 0L) {
-            appendLine(formatLeftRight("Balance:", MoneyFormat.formatLkr(sale.outstandingCents)))
-        }
-        appendLine("--------------------------------")
-        val syncNote = when (sale.syncStatus) {
-            SyncStatus.SYNCED -> "Status: Synced"
-            SyncStatus.PENDING -> "Status: Offline (Pending Sync)"
-            SyncStatus.NEEDS_REVIEW -> "Status: Needs Review"
-        }
-        appendLine(syncNote)
-        appendLine("Thank you!")
-        appendLine()
-        appendLine()
-        appendLine()
     }
 
     fun formatCollectionReceipt(
         collection: LocalCollectionRecord,
         remainingBalanceCents: Long,
         officerName: String,
-    ): String = buildString {
-        appendLine("COSMO STOCK CREDIT COLLECTION")
-        appendLine(cleanLine(collection.receiptRef))
-        appendLine("Date: ${formatTimestamp(collection.collectedAt)}")
-        appendLine("Officer: ${cleanLine(officerName, 23)}")
-        appendLine("Shop: ${cleanLine(collection.shopName, 26)}")
-        appendLine("--------------------------------")
-        appendLine(formatLeftRight("Method:", collection.method.label.uppercase()))
-        appendLine(formatLeftRight("Collected:", MoneyFormat.formatLkr(collection.amountCents)))
-        appendLine(formatLeftRight("Remaining:", MoneyFormat.formatLkr(remainingBalanceCents)))
-        appendLine("--------------------------------")
-        appendLine(
-            when (collection.syncStatus) {
-                SyncStatus.SYNCED -> "Status: Synced"
-                SyncStatus.PENDING -> "Status: Offline (Pending Sync)"
-                SyncStatus.NEEDS_REVIEW -> "Status: Needs Review"
-            },
-        )
-        appendLine("Thank you!")
-        appendLine()
-        appendLine()
-        appendLine()
+        columns: Int = 32,
+    ): String {
+        val width = columns.coerceIn(24, 80)
+        val dash = "-".repeat(width)
+        val doubleDash = if (width >= 40) "=".repeat(width) else dash
+        return buildString {
+            appendLine(centerText("COSMO STOCK CREDIT COLLECTION", width))
+            if (width >= 40) {
+                appendLine(doubleDash)
+                appendLine(formatLeftRight("Invoice:", collection.receiptRef, width))
+                appendLine(formatLeftRight("Date:", formatTimestamp(collection.collectedAt), width))
+            } else {
+                appendLine(cleanLine(collection.receiptRef, width))
+                appendLine(cleanLine("Date: ${formatTimestamp(collection.collectedAt)}", width))
+            }
+            wrapPrefixed("Officer: ", officerName, width).forEach { appendLine(it) }
+            wrapPrefixed("Shop: ", collection.shopName, width).forEach { appendLine(it) }
+            appendLine(dash)
+            appendLine(formatLeftRight("Method:", collection.method.label.uppercase(), width))
+            appendLine(formatLeftRight("Collected:", MoneyFormat.formatLkr(collection.amountCents), width))
+            appendLine(formatLeftRight("Remaining:", MoneyFormat.formatLkr(remainingBalanceCents), width))
+            appendLine(doubleDash)
+            appendLine(
+                cleanLine(
+                    when (collection.syncStatus) {
+                        SyncStatus.SYNCED -> "Status: Synced"
+                        SyncStatus.PENDING -> "Status: Offline (Pending Sync)"
+                        SyncStatus.NEEDS_REVIEW -> "Status: Needs Review"
+                    },
+                    width,
+                ),
+            )
+            appendLine(centerText("Thank you!", width))
+            appendLine()
+            appendLine()
+            appendLine()
+        }
+    }
+
+    fun formatSampleReceipt(
+        columns: Int = 32,
+        printerName: String = "",
+    ): String {
+        val width = columns.coerceIn(24, 80)
+        val dash = "-".repeat(width)
+        val doubleDash = if (width >= 40) "=".repeat(width) else dash
+        return buildString {
+            appendLine(centerText("COSMO STOCK MANAGEMENT", width))
+            appendLine(centerText("PRINTER ALIGNMENT TEST (${width}c)", width))
+            if (printerName.isNotBlank()) {
+                appendLine(centerText(cleanLine(printerName, width), width))
+            }
+            appendLine(doubleDash)
+            appendLine(formatLeftRight("Item", "Amount", width))
+            appendLine(dash)
+            if (width >= 48) {
+                appendLine(formatLeftRight("Ceylon Tea 100g  2 x 250.00", "LKR 500.00", width))
+                appendLine(formatLeftRight("Brown Sugar 1kg  1 x 380.00", "LKR 380.00", width))
+            } else {
+                appendLine("Ceylon Tea 100g")
+                appendLine(formatLeftRight("2 x LKR 250.00", "LKR 500.00", width))
+                appendLine("Brown Sugar 1kg")
+                appendLine(formatLeftRight("1 x LKR 380.00", "LKR 380.00", width))
+            }
+            appendLine(doubleDash)
+            appendLine(formatLeftRight("Total:", "LKR 880.00", width))
+            appendLine(dash)
+            appendLine(centerText("Bluetooth printer ready.", width))
+            appendLine()
+            appendLine()
+            appendLine()
+        }
     }
 
     fun toEscPosBytes(receiptText: String): ByteArray =
-        byteArrayOf(0x1B, 0x40) + receiptText.toByteArray(Charsets.US_ASCII)
+        byteArrayOf(0x1B, 0x40) + sanitizeAscii(receiptText).toByteArray(Charsets.US_ASCII)
+
+    fun toAdaptiveEscPosBytes(
+        receiptText: String,
+        columns: Int = 32,
+        styled: Boolean = true,
+        autoCut: Boolean = false,
+        extraFeedLines: Int = 3,
+    ): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write(byteArrayOf(0x1B, 0x40)) // ESC @ initialize
+        if (styled) {
+            out.write(byteArrayOf(0x1B, 0x74, 0x00)) // ESC t 0 PC437
+        }
+        val lines = sanitizeAscii(receiptText).trimEnd('\r', '\n').split("\n")
+        for ((index, rawLine) in lines.withIndex()) {
+            val line = rawLine.trimEnd('\r')
+            val isHeaderBrand = index == 0 || line.contains("COSMO STOCK")
+            val isTotalRow = line.trimStart().startsWith("Total:") ||
+                line.trimStart().startsWith("Balance:") ||
+                line.trimStart().startsWith("Collected:") ||
+                line.trimStart().startsWith("Remaining:")
+            val isReprintLine = line.contains("COPY / REPRINT")
+
+            if (styled && (isHeaderBrand || isTotalRow || isReprintLine)) {
+                out.write(byteArrayOf(0x1B, 0x45, 0x01)) // Bold on
+                if (isHeaderBrand && columns >= 40) {
+                    out.write(byteArrayOf(0x1D, 0x21, 0x01)) // Double height
+                }
+                out.write(line.toByteArray(Charsets.US_ASCII))
+                out.write('\n'.code)
+                if (isHeaderBrand && columns >= 40) {
+                    out.write(byteArrayOf(0x1D, 0x21, 0x00)) // Normal size
+                }
+                out.write(byteArrayOf(0x1B, 0x45, 0x00)) // Bold off
+            } else {
+                out.write(line.toByteArray(Charsets.US_ASCII))
+                out.write('\n'.code)
+            }
+        }
+        repeat(extraFeedLines.coerceIn(1, 8)) {
+            out.write('\n'.code)
+        }
+        if (autoCut) {
+            // GS V 66 0: standard partial feed-and-cut (ignored cleanly on printers without cutters)
+            out.write(byteArrayOf(0x1D, 0x56, 0x42, 0x00))
+        }
+        return out.toByteArray()
+    }
 
     fun formatReceiptNumber(deviceCode: String, sequence: Int): String =
         "INV-${deviceCode.uppercase()}-${sequence.toString().padStart(5, '0')}"
 
-    private fun cleanLine(text: String, maxLen: Int = 32): String =
-        text.replace(ctrlChars, " ").trim().take(maxLen)
+    private fun sanitizeText(text: String): String =
+        text.replace(ctrlChars, " ")
+            .replace('\u00B7', '-')
+            .replace('\u2013', '-')
+            .replace('\u2014', '-')
+            .replace('\u2018', '\'')
+            .replace('\u2019', '\'')
+            .replace('\u201C', '"')
+            .replace('\u201D', '"')
+            .trim()
 
-    private fun formatLeftRight(left: String, right: String): String {
-        val cleanLeft = cleanLine(left, 32)
-        val cleanRight = cleanLine(right, 32)
-        val spaces = 32 - cleanLeft.length - cleanRight.length
+    private fun sanitizeAscii(text: String): String =
+        text.replace('\u00B7', '-')
+            .replace('\u2013', '-')
+            .replace('\u2014', '-')
+            .replace('\u2018', '\'')
+            .replace('\u2019', '\'')
+            .replace('\u201C', '"')
+            .replace('\u201D', '"')
+            .map { ch ->
+                if (ch == '\n' || ch == '\r' || ch.code in 0x20..0x7E) ch else '?'
+            }
+            .joinToString("")
+
+    private fun cleanLine(text: String, maxLen: Int): String =
+        sanitizeText(text).take(maxLen)
+
+    private fun centerText(text: String, width: Int): String {
+        val clean = cleanLine(text, width)
+        val leftPad = ((width - clean.length) / 2).coerceAtLeast(0)
+        return " ".repeat(leftPad) + clean
+    }
+
+    private fun formatLeftRight(left: String, right: String, width: Int): String {
+        val cleanRight = cleanLine(right, width)
+        val maxLeft = (width - cleanRight.length - 1).coerceAtLeast(1)
+        val cleanLeft = cleanLine(left, maxLeft)
+        val spaces = width - cleanLeft.length - cleanRight.length
         return if (spaces >= 1) {
             cleanLeft + " ".repeat(spaces) + cleanRight
         } else {
-            "$cleanLeft $cleanRight".take(32)
+            cleanLine("$cleanLeft $cleanRight", width)
         }
+    }
+
+    private fun wrapPrefixed(prefix: String, value: String, width: Int): List<String> {
+        val cleanVal = sanitizeText(value)
+        if (cleanVal.isEmpty()) return emptyList()
+        val full = "$prefix$cleanVal"
+        if (full.length <= width) return listOf(full)
+        val indent = " ".repeat(prefix.length.coerceAtMost(8))
+        val firstChunkWidth = (width - prefix.length).coerceAtLeast(8)
+        val restWidth = (width - indent.length).coerceAtLeast(8)
+        val words = cleanVal.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val lines = mutableListOf<String>()
+        var currentPrefix = prefix
+        var currentWidth = firstChunkWidth
+        val current = StringBuilder()
+
+        for (word in words) {
+            if (current.isEmpty()) {
+                if (word.length <= currentWidth) {
+                    current.append(word)
+                } else {
+                    var idx = 0
+                    while (idx < word.length) {
+                        val end = (idx + currentWidth).coerceAtMost(word.length)
+                        lines.add((currentPrefix + word.substring(idx, end)).take(width))
+                        currentPrefix = indent
+                        currentWidth = restWidth
+                        idx = end
+                    }
+                }
+            } else if (current.length + 1 + word.length <= currentWidth) {
+                current.append(' ').append(word)
+            } else {
+                lines.add((currentPrefix + current.toString()).take(width))
+                current.clear()
+                currentPrefix = indent
+                currentWidth = restWidth
+                if (word.length <= currentWidth) {
+                    current.append(word)
+                } else {
+                    var idx = 0
+                    while (idx < word.length) {
+                        val end = (idx + currentWidth).coerceAtMost(word.length)
+                        if (end - idx == currentWidth && end < word.length) {
+                            lines.add((currentPrefix + word.substring(idx, end)).take(width))
+                        } else {
+                            current.append(word.substring(idx, end))
+                        }
+                        idx = end
+                    }
+                }
+            }
+        }
+        if (current.isNotEmpty()) {
+            lines.add((currentPrefix + current.toString()).take(width))
+        }
+        return lines
+    }
+
+    private fun wrapWords(text: String, width: Int): List<String> {
+        val clean = sanitizeText(text)
+        if (clean.length <= width) return listOf(clean)
+        val words = clean.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val lines = mutableListOf<String>()
+        val current = StringBuilder()
+        for (word in words) {
+            if (current.isEmpty()) {
+                if (word.length <= width) {
+                    current.append(word)
+                } else {
+                    word.chunked(width).forEachIndexed { i, chunk ->
+                        if (i < (word.length - 1) / width) lines.add(chunk) else current.append(chunk)
+                    }
+                }
+            } else if (current.length + 1 + word.length <= width) {
+                current.append(' ').append(word)
+            } else {
+                lines.add(current.toString())
+                current.clear()
+                if (word.length <= width) {
+                    current.append(word)
+                } else {
+                    word.chunked(width).forEachIndexed { i, chunk ->
+                        if (i < (word.length - 1) / width) lines.add(chunk) else current.append(chunk)
+                    }
+                }
+            }
+        }
+        if (current.isNotEmpty()) lines.add(current.toString())
+        return lines
     }
 
     private fun formatTimestamp(isoString: String): String =

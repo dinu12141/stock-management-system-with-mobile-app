@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { apiRequest, requireAdminSession } from "../api-client";
+import { apiRequest, readSessionToken, requireAdminSession } from "../api-client";
 import type { StockProduct } from "../stock-posting-form";
 import { WorkspaceLayout } from "../workspace-layout";
 import { ProductPriceForm } from "./price-form";
@@ -13,15 +13,15 @@ type Catalog = {
 export default async function CatalogPage({ searchParams }: {
   searchParams: Promise<{ q?: string; page?: string; posted?: string; category?: string; location?: string; imported?: string }>;
 }) {
-  const { token } = await requireAdminSession();
-  const filters = await searchParams;
+  const [token, filters] = await Promise.all([readSessionToken(), searchParams]);
   const q = typeof filters.q === "string" ? filters.q.trim().slice(0, 100) : "";
   const requestedPage = typeof filters.page === "string" ? filters.page : "1";
   const values = {
     q, category: typeof filters.category === "string" ? filters.category.slice(0, 100) : "",
     location: typeof filters.location === "string" ? filters.location.slice(0, 100) : "",
   };
-  const [{ products, page, total }, { locations, categories }] = await Promise.all([
+  const [, { products, page, total }, { locations, categories }] = await Promise.all([
+    requireAdminSession(),
     apiRequest<Catalog>(`stock?${new URLSearchParams({ ...values, page: requestedPage })}`, { token }),
     apiRequest<{ locations: { id: string; name: string }[]; categories: string[] }>("stock/options", { token }),
   ]);

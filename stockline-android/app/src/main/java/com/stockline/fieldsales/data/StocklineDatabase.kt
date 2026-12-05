@@ -250,16 +250,72 @@ class StocklineDatabase private constructor(context: Context) :
     fun getSavedPrinter(): SavedPrinter? {
         val address = getState(KEY_PRINTER_ADDRESS) ?: return null
         val name = getState(KEY_PRINTER_NAME) ?: "Saved printer"
-        return SavedPrinter(name = name, address = address)
+        return loadPrinterProfile(name, address)
+    }
+
+    @Synchronized
+    fun getPrinterProfile(name: String, address: String): SavedPrinter =
+        loadPrinterProfile(name, address)
+
+    private fun loadPrinterProfile(name: String, address: String): SavedPrinter {
+        val perDeviceRaw = getState(printerProfileKey(address))
+        if (!perDeviceRaw.isNullOrBlank()) {
+            val parsed = runCatching { org.json.JSONObject(perDeviceRaw) }.getOrNull()
+            if (parsed != null) {
+                return SavedPrinter(
+                    name = name,
+                    address = address,
+                    paperColumns = parsed.optInt("paperColumns", com.stockline.fieldsales.model.PaperWidth.guessForPrinterName(name).columns),
+                    escPosStyled = parsed.optBoolean("escPosStyled", true),
+                    autoCut = parsed.optBoolean("autoCut", false),
+                    extraFeedLines = parsed.optInt("extraFeedLines", 3).coerceIn(1, 8),
+                    transport = parsed.optString("transport", com.stockline.fieldsales.model.PrinterTransport.AUTO.key),
+                )
+            }
+        }
+        val sameSavedDevice = address.equals(getState(KEY_PRINTER_ADDRESS), ignoreCase = true)
+        return SavedPrinter(
+            name = name,
+            address = address,
+            paperColumns = (if (sameSavedDevice) getState(KEY_PRINTER_COLUMNS)?.toIntOrNull() else null)
+                ?: com.stockline.fieldsales.model.PaperWidth.guessForPrinterName(name).columns,
+            escPosStyled = if (sameSavedDevice) getState(KEY_PRINTER_STYLED)?.toBooleanStrictOrNull() ?: true else true,
+            autoCut = if (sameSavedDevice) getState(KEY_PRINTER_AUTO_CUT)?.toBooleanStrictOrNull() ?: false else false,
+            extraFeedLines = (if (sameSavedDevice) getState(KEY_PRINTER_FEED)?.toIntOrNull() else null)?.coerceIn(1, 8) ?: 3,
+            transport = (if (sameSavedDevice) getState(KEY_PRINTER_TRANSPORT) else null)
+                ?: com.stockline.fieldsales.model.PrinterTransport.AUTO.key,
+        )
     }
 
     @Synchronized
     fun savePrinter(name: String, address: String) {
+        val existing = loadPrinterProfile(name, address)
+        savePrinterConfig(existing.copy(name = name, address = address))
+    }
+
+    @Synchronized
+    fun savePrinterConfig(printer: SavedPrinter) {
+        val json = org.json.JSONObject().apply {
+            put("paperColumns", printer.paperColumns)
+            put("escPosStyled", printer.escPosStyled)
+            put("autoCut", printer.autoCut)
+            put("extraFeedLines", printer.extraFeedLines.coerceIn(1, 8))
+            put("transport", printer.transport)
+        }.toString()
         inTransaction { db ->
-            putStateInDb(db, KEY_PRINTER_NAME, name)
-            putStateInDb(db, KEY_PRINTER_ADDRESS, address)
+            putStateInDb(db, KEY_PRINTER_NAME, printer.name)
+            putStateInDb(db, KEY_PRINTER_ADDRESS, printer.address)
+            putStateInDb(db, KEY_PRINTER_COLUMNS, printer.paperColumns.toString())
+            putStateInDb(db, KEY_PRINTER_STYLED, printer.escPosStyled.toString())
+            putStateInDb(db, KEY_PRINTER_AUTO_CUT, printer.autoCut.toString())
+            putStateInDb(db, KEY_PRINTER_FEED, printer.extraFeedLines.coerceIn(1, 8).toString())
+            putStateInDb(db, KEY_PRINTER_TRANSPORT, printer.transport)
+            putStateInDb(db, printerProfileKey(printer.address), json)
         }
     }
+
+    private fun printerProfileKey(address: String): String =
+        "printer_profile_${address.uppercase()}"
 
     @Synchronized
     fun getActiveSession(): OfficerSession? {
@@ -1264,6 +1320,11 @@ class StocklineDatabase private constructor(context: Context) :
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_PRINTER_ADDRESS = "saved_printer_address"
         private const val KEY_PRINTER_NAME = "saved_printer_name"
+        private const val KEY_PRINTER_COLUMNS = "saved_printer_columns"
+        private const val KEY_PRINTER_STYLED = "saved_printer_styled"
+        private const val KEY_PRINTER_AUTO_CUT = "saved_printer_auto_cut"
+        private const val KEY_PRINTER_FEED = "saved_printer_feed"
+        private const val KEY_PRINTER_TRANSPORT = "saved_printer_transport"
         private const val KEY_DEBUG_API_URL = "debug_api_url"
 
         @Volatile

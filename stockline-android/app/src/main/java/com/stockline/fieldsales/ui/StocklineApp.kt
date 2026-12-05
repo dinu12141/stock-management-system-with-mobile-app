@@ -1,6 +1,7 @@
 package com.stockline.fieldsales.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -10,13 +11,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AddShoppingCart
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,6 +41,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +65,6 @@ import com.stockline.fieldsales.model.SavedPrinter
 import com.stockline.fieldsales.model.StockItem
 import com.stockline.fieldsales.model.SyncSummary
 import com.stockline.fieldsales.network.StocklineApiClient
-import com.stockline.fieldsales.receipt.ReceiptFormatter
 import com.stockline.fieldsales.sync.SyncCoordinator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -94,7 +98,7 @@ fun StocklineApp() {
     var preselectedCustomer by remember { mutableStateOf<CustomerRecord?>(null) }
     var printerTestOpen by remember { mutableStateOf(false) }
     var printingSale by remember { mutableStateOf<LocalSaleRecord?>(null) }
-    var printingCollectionReceipt by remember { mutableStateOf<String?>(null) }
+    var printingCollection by remember { mutableStateOf<Pair<LocalCollectionRecord, Long>?>(null) }
 
     fun reloadLocal() {
         refreshTick++
@@ -105,23 +109,43 @@ fun StocklineApp() {
     }
 
     LaunchedEffect(refreshTick, syncState.lastCompletedEpochMs) {
-        withContext(Dispatchers.IO) {
+        val loaded = withContext(Dispatchers.IO) {
             val active = database.getActiveSession()
-            session = active
-            savedPrinter = database.getSavedPrinter()
+            val printer = database.getSavedPrinter()
             if (active != null) {
-                stock = database.getStockForOfficer(active.officerId)
-                customers = database.getCustomersForOfficer(active.officerId)
-                sales = database.getSalesForOfficer(active.officerId)
-                collections = database.getCollectionsForOfficer(active.officerId)
-                syncSummary = database.getSyncSummary(active.officerId)
+                listOf(
+                    active,
+                    printer,
+                    database.getStockForOfficer(active.officerId),
+                    database.getCustomersForOfficer(active.officerId),
+                    database.getSalesForOfficer(active.officerId),
+                    database.getCollectionsForOfficer(active.officerId),
+                    database.getSyncSummary(active.officerId),
+                )
             } else {
-                stock = emptyList()
-                customers = emptyList()
-                sales = emptyList()
-                collections = emptyList()
-                syncSummary = SyncSummary()
+                listOf(active, printer)
             }
+        }
+        @Suppress("UNCHECKED_CAST")
+        val active = loaded[0] as OfficerSession?
+        session = active
+        savedPrinter = loaded[1] as SavedPrinter?
+        if (active != null) {
+            @Suppress("UNCHECKED_CAST")
+            stock = loaded[2] as List<StockItem>
+            @Suppress("UNCHECKED_CAST")
+            customers = loaded[3] as List<CustomerRecord>
+            @Suppress("UNCHECKED_CAST")
+            sales = loaded[4] as List<LocalSaleRecord>
+            @Suppress("UNCHECKED_CAST")
+            collections = loaded[5] as List<LocalCollectionRecord>
+            syncSummary = loaded[6] as SyncSummary
+        } else {
+            stock = emptyList()
+            customers = emptyList()
+            sales = emptyList()
+            collections = emptyList()
+            syncSummary = SyncSummary()
         }
     }
 
@@ -139,18 +163,21 @@ fun StocklineApp() {
         return
     }
 
-    val activeCollectionPrint = printingCollectionReceipt
-    if (activeCollectionPrint != null) {
+    val currentSession = session
+    val activeCollectionPrint = printingCollection
+    if (activeCollectionPrint != null && currentSession != null) {
         BackHandler {
-            printingCollectionReceipt = null
+            printingCollection = null
             reloadLocal()
         }
         ReceiptPrinterScreen(
-            receiptText = activeCollectionPrint,
+            collection = activeCollectionPrint.first,
+            collectionRemainingCents = activeCollectionPrint.second,
+            officerName = currentSession.displayName,
             sample = false,
             saleId = null,
             onBack = {
-                printingCollectionReceipt = null
+                printingCollection = null
                 reloadLocal()
             },
         )
@@ -158,21 +185,14 @@ fun StocklineApp() {
     }
 
     val activePrintSale = printingSale
-    val currentSession = session
     if (activePrintSale != null && currentSession != null) {
         BackHandler {
             printingSale = null
             reloadLocal()
         }
-        val receiptText = remember(activePrintSale) {
-            ReceiptFormatter.formatReceipt(
-                sale = activePrintSale,
-                officerName = currentSession.displayName,
-                isReprint = activePrintSale.printCount > 0,
-            )
-        }
         ReceiptPrinterScreen(
-            receiptText = receiptText,
+            sale = activePrintSale,
+            officerName = currentSession.displayName,
             sample = false,
             saleId = activePrintSale.id,
             onBack = {
@@ -180,8 +200,13 @@ fun StocklineApp() {
                 reloadLocal()
             },
             onPrinted = {
-                printingSale = database.getSaleById(activePrintSale.id) ?: activePrintSale
-                reloadLocal()
+                scope.launch {
+                    val refreshed = withContext(Dispatchers.IO) {
+                        database.getSaleById(activePrintSale.id) ?: activePrintSale
+                    }
+                    printingSale = refreshed
+                    reloadLocal()
+                }
             },
         )
         return
@@ -212,10 +237,10 @@ fun StocklineApp() {
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(32.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(Color.White)
-                                .padding(2.dp),
+                                .padding(3.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Image(
@@ -232,13 +257,24 @@ fun StocklineApp() {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                text = currentSession.displayName,
-                                style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFD0E2DA),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = currentSession.displayName,
+                                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFD0E2DA),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = Color(0xFF66E493),
+                                    modifier = Modifier.size(12.dp),
+                                )
+                            }
                         }
                     }
                 },
@@ -248,11 +284,30 @@ fun StocklineApp() {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(end = 8.dp),
                     ) {
-                        StatusPill(
-                            text = if (syncState.isOnline) "Online" else "Offline",
-                            background = if (syncState.isOnline) Color(0xFF153F34) else StocklineColors.WarningBg,
-                            foreground = if (syncState.isOnline) StocklineColors.LimeAccent else StocklineColors.WarningFg,
-                        )
+                        Surface(
+                            color = if (syncState.isOnline) Color(0xFF154739) else StocklineColors.WarningBg,
+                            border = BorderStroke(1.dp, if (syncState.isOnline) Color(0x389CEFB8) else StocklineColors.WarningFg.copy(alpha = 0.35f)),
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (syncState.isOnline) Color(0xFF6EEB9B) else StocklineColors.WarningFg),
+                                )
+                                Text(
+                                    text = if (syncState.isOnline) "Online" else "Offline",
+                                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (syncState.isOnline) Color.White else StocklineColors.WarningFg,
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = { scope.launch { SyncCoordinator.syncNow(context) } },
                             enabled = !syncState.isSyncing,
@@ -266,7 +321,7 @@ fun StocklineApp() {
                                     }
                                 },
                             ) {
-                                Icon(Icons.Default.Sync, contentDescription = "Sync now")
+                                Icon(Icons.Default.NotificationsNone, contentDescription = "Sync now")
                             }
                         }
                     }
@@ -286,9 +341,11 @@ fun StocklineApp() {
                         selected = activeTab == tab,
                         onClick = { activeTab = tab },
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = StocklineColors.PrimaryGreen,
-                            selectedTextColor = StocklineColors.PrimaryGreen,
-                            indicatorColor = StocklineColors.SuccessBg,
+                            selectedIconColor = StocklineColors.ForestGreen,
+                            selectedTextColor = StocklineColors.ForestGreen,
+                            unselectedIconColor = StocklineColors.MutedText,
+                            unselectedTextColor = StocklineColors.MutedText,
+                            indicatorColor = Color(0xFFDFF7A8),
                         ),
                         icon = {
                             if (tab == AppTab.RECEIPTS && (syncSummary.totalPending + syncSummary.needsReviewCount) > 0) {
@@ -313,18 +370,21 @@ fun StocklineApp() {
             }
         },
     ) { insets ->
+        val tabStateHolder = rememberSaveableStateHolder()
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(insets),
         ) {
-            when (activeTab) {
+            tabStateHolder.SaveableStateProvider(activeTab.name) {
+                when (activeTab) {
                 AppTab.STOCK -> StockScreen(
                     session = currentSession,
                     stock = stock,
                     isSyncing = syncState.isSyncing,
                     onSyncNow = { scope.launch { SyncCoordinator.syncNow(context) } },
                     onStartNewSale = { activeTab = AppTab.NEW_SALE },
+                    onOpenPrinter = { printerTestOpen = true },
                 )
 
                 AppTab.NEW_SALE -> NewSaleScreen(
@@ -333,9 +393,11 @@ fun StocklineApp() {
                     preselectedCustomer = preselectedCustomer,
                     onClearPreselectedCustomer = { preselectedCustomer = null },
                     onRegisterCustomer = { id, shopName, ownerName, area, phone ->
-                        val created = runCatching {
-                            database.saveCustomerOffline(currentSession.officerId, id, shopName, ownerName, area, phone)
-                        }.getOrNull()
+                        val created = withContext(Dispatchers.IO) {
+                            runCatching {
+                                database.saveCustomerOffline(currentSession.officerId, id, shopName, ownerName, area, phone)
+                            }.getOrNull()
+                        }
                         if (created != null) {
                             SyncCoordinator.scheduleBackgroundSync(context)
                             if (syncState.isOnline) {
@@ -346,15 +408,17 @@ fun StocklineApp() {
                         created
                     },
                     onConfirmSale = { saleId, customerId, method, paidCents, lines ->
-                        val result = runCatching {
-                            database.confirmSaleOffline(
-                                officerId = currentSession.officerId,
-                                saleId = saleId,
-                                customerId = customerId,
-                                method = method,
-                                paidCents = paidCents,
-                                requestedLines = lines,
-                            )
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                database.confirmSaleOffline(
+                                    officerId = currentSession.officerId,
+                                    saleId = saleId,
+                                    customerId = customerId,
+                                    method = method,
+                                    paidCents = paidCents,
+                                    requestedLines = lines,
+                                )
+                            }
                         }
                         if (result.isSuccess) {
                             SyncCoordinator.scheduleBackgroundSync(context)
@@ -366,27 +430,39 @@ fun StocklineApp() {
                         result
                     },
                     onPrintReceipt = { sale ->
-                        printingSale = database.getSaleById(sale.id) ?: sale
+                        scope.launch {
+                            printingSale = withContext(Dispatchers.IO) {
+                                database.getSaleById(sale.id) ?: sale
+                            }
+                        }
                     },
+                    onBackToStock = { activeTab = AppTab.STOCK },
+                    onOpenPrinter = { printerTestOpen = true },
                 )
 
                 AppTab.CUSTOMERS -> CustomersScreen(
                     customers = customers,
                     onRegisterCustomer = { id, shopName, ownerName, area, phone ->
-                        runCatching {
-                            database.saveCustomerOffline(currentSession.officerId, id, shopName, ownerName, area, phone)
-                        }.onSuccess {
-                            SyncCoordinator.scheduleBackgroundSync(context)
-                            if (syncState.isOnline && !currentSession.sessionExpired) {
-                                scope.launch { SyncCoordinator.syncNow(context) }
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    database.saveCustomerOffline(currentSession.officerId, id, shopName, ownerName, area, phone)
+                                }
                             }
-                            reloadLocal()
+                            if (result.isSuccess) {
+                                SyncCoordinator.scheduleBackgroundSync(context)
+                                if (syncState.isOnline && !currentSession.sessionExpired) {
+                                    SyncCoordinator.syncNow(context)
+                                }
+                                reloadLocal()
+                            }
                         }
                     },
                     onSelectForSale = { customer ->
                         preselectedCustomer = customer
                         activeTab = AppTab.NEW_SALE
                     },
+                    onBackToStock = { activeTab = AppTab.STOCK },
                 )
 
                 AppTab.RECEIPTS -> ReceiptsAndSyncScreen(
@@ -398,27 +474,33 @@ fun StocklineApp() {
                     savedPrinter = savedPrinter,
                     onSyncNow = { scope.launch { SyncCoordinator.syncNow(context) } },
                     onRetryConflict = { saleId ->
-                        database.retryConflictSale(saleId)
-                        reloadLocal()
-                        SyncCoordinator.scheduleBackgroundSync(context)
-                        scope.launch { SyncCoordinator.syncNow(context) }
+                        scope.launch {
+                            withContext(Dispatchers.IO) { database.retryConflictSale(saleId) }
+                            reloadLocal()
+                            SyncCoordinator.scheduleBackgroundSync(context)
+                            SyncCoordinator.syncNow(context)
+                        }
                     },
                     onRetryCollectionConflict = { collectionId ->
-                        database.retryConflictCollection(collectionId)
-                        reloadLocal()
-                        SyncCoordinator.scheduleBackgroundSync(context)
-                        scope.launch { SyncCoordinator.syncNow(context) }
+                        scope.launch {
+                            withContext(Dispatchers.IO) { database.retryConflictCollection(collectionId) }
+                            reloadLocal()
+                            SyncCoordinator.scheduleBackgroundSync(context)
+                            SyncCoordinator.syncNow(context)
+                        }
                     },
                     onCollectCredit = { collectionId, invoiceId, amountCents, method, collectedAtIso ->
-                        val result = runCatching {
-                            database.recordCreditCollectionOffline(
-                                officerId = currentSession.officerId,
-                                collectionId = collectionId,
-                                invoiceId = invoiceId,
-                                amountCents = amountCents,
-                                method = method,
-                                collectedAtIso = collectedAtIso,
-                            )
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                database.recordCreditCollectionOffline(
+                                    officerId = currentSession.officerId,
+                                    collectionId = collectionId,
+                                    invoiceId = invoiceId,
+                                    amountCents = amountCents,
+                                    method = method,
+                                    collectedAtIso = collectedAtIso,
+                                )
+                            }
                         }
                         if (result.isSuccess) {
                             SyncCoordinator.scheduleBackgroundSync(context)
@@ -430,14 +512,14 @@ fun StocklineApp() {
                         result
                     },
                     onReprintSale = { sale ->
-                        printingSale = database.getSaleById(sale.id) ?: sale
+                        scope.launch {
+                            printingSale = withContext(Dispatchers.IO) {
+                                database.getSaleById(sale.id) ?: sale
+                            }
+                        }
                     },
                     onPrintCollection = { collection, remaining ->
-                        printingCollectionReceipt = ReceiptFormatter.formatCollectionReceipt(
-                            collection = collection,
-                            remainingBalanceCents = remaining,
-                            officerName = currentSession.displayName,
-                        )
+                        printingCollection = collection to remaining
                     },
                     onOpenPrinterTest = { printerTestOpen = true },
                     onReauthenticate = { password, onDone ->
@@ -464,7 +546,9 @@ fun StocklineApp() {
                             reloadLocal()
                         }
                     },
+                    onBackToStock = { activeTab = AppTab.STOCK },
                 )
+                }
             }
         }
     }

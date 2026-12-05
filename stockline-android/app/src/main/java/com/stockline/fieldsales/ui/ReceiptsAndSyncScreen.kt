@@ -1,57 +1,90 @@
 package com.stockline.fieldsales.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircleOutline
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.stockline.fieldsales.model.CollectionMethod
 import com.stockline.fieldsales.model.LocalCollectionRecord
 import com.stockline.fieldsales.model.LocalSaleRecord
@@ -67,12 +100,13 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
+import kotlinx.coroutines.launch
 
 private enum class MethodFilter(val label: String) {
-    ALL("All sales"),
+    ALL("All Sales"),
     CASH("Cash"),
     CREDIT("Credit"),
-    DUE_CREDIT("Credit due"),
+    DUE_CREDIT("Credit Due"),
 }
 
 private enum class ReceiptFilter(val label: String) {
@@ -88,6 +122,7 @@ private val colomboTimeFormatter = DateTimeFormatter.ofPattern("dd MMM yyyy, HH:
 private val colomboDateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
     .withZone(colomboZone)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReceiptsAndSyncScreen(
     session: OfficerSession,
@@ -99,7 +134,7 @@ fun ReceiptsAndSyncScreen(
     onSyncNow: () -> Unit,
     onRetryConflict: (String) -> Unit,
     onRetryCollectionConflict: (String) -> Unit,
-    onCollectCredit: (
+    onCollectCredit: suspend (
         collectionId: String,
         invoiceId: String,
         amountCents: Long,
@@ -111,16 +146,23 @@ fun ReceiptsAndSyncScreen(
     onOpenPrinterTest: () -> Unit,
     onReauthenticate: (password: String, onDone: (String?) -> Unit) -> Unit,
     onSignOut: () -> Unit,
+    onBackToStock: () -> Unit = {},
 ) {
+    val scope = rememberCoroutineScope()
+    var savingCollection by remember { mutableStateOf(false) }
     var methodFilter by remember { mutableStateOf(MethodFilter.ALL) }
     var syncFilter by remember { mutableStateOf(ReceiptFilter.ALL) }
+    var searchQuery by remember { mutableStateOf("") }
+    var filterMenuOpen by remember { mutableStateOf(false) }
+    var showSalesReportDialog by remember { mutableStateOf(false) }
     var selectedSale by remember { mutableStateOf<LocalSaleRecord?>(null) }
     var collectingForSale by remember { mutableStateOf<LocalSaleRecord?>(null) }
     var justCollected by remember { mutableStateOf<Pair<LocalCollectionRecord, Long>?>(null) }
     var showReauthDialog by remember { mutableStateOf(false) }
     var showSignOutConfirm by remember { mutableStateOf(false) }
 
-    val filteredSales = remember(sales, methodFilter, syncFilter) {
+    val filteredSales = remember(sales, methodFilter, syncFilter, searchQuery) {
+        val q = searchQuery.trim().lowercase()
         sales.filter { sale ->
             val methodOk = when (methodFilter) {
                 MethodFilter.ALL -> true
@@ -134,10 +176,16 @@ fun ReceiptsAndSyncScreen(
                 ReceiptFilter.SYNCED -> sale.syncStatus == SyncStatus.SYNCED
                 ReceiptFilter.NEEDS_REVIEW -> sale.syncStatus == SyncStatus.NEEDS_REVIEW
             }
-            methodOk && syncOk
+            val queryOk = q.isEmpty() ||
+                sale.receiptRef.lowercase().contains(q) ||
+                sale.shopName.lowercase().contains(q) ||
+                sale.shopArea.lowercase().contains(q) ||
+                MoneyFormat.formatLkr(sale.totalCents).lowercase().contains(q)
+            methodOk && syncOk && queryOk
         }
     }
 
+    val totalSalesAmount = remember(filteredSales) { filteredSales.sumOf { it.totalCents } }
     val cashTotal = remember(filteredSales) {
         filteredSales.filter { it.method == PaymentMethod.CASH }.sumOf { it.totalCents }
     }
@@ -149,123 +197,236 @@ fun ReceiptsAndSyncScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFFEAF3ED)),
+        contentPadding = PaddingValues(bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = StocklineColors.CardWhite),
-                border = BorderStroke(1.dp, StocklineColors.BorderSoft),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(StocklineColors.ForestGreen, Color(0xFF0E4B39), Color(0xFFEAF3ED)),
+                        ),
+                    )
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        IconButton(
+                            onClick = onBackToStock,
+                            modifier = Modifier.size(34.dp),
                         ) {
-                            Icon(
-                                imageVector = if (syncState.isOnline) Icons.Default.CloudDone else Icons.Default.CloudOff,
-                                contentDescription = null,
-                                tint = if (syncState.isOnline) StocklineColors.PrimaryGreen else StocklineColors.WarningFg,
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        }
+                        Column {
+                            Text(
+                                text = "Receipts & Sales",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
                             )
                             Text(
-                                text = if (syncState.isOnline) "Online · Auto-sync active" else "Offline mode",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
+                                text = "Sales, payments and credit collection",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFC5DFD2),
                             )
                         }
-                        StatusPill(
-                            text = "Device ${session.deviceCode}",
-                            background = StocklineColors.SurfaceBg,
-                            foreground = StocklineColors.DarkText,
-                        )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    Surface(
+                        color = StocklineColors.LimeAccent,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onOpenPrinterTest),
                     ) {
-                        SyncStatBox("Pending", "${summary.totalPending}", StocklineColors.WarningBg, StocklineColors.WarningFg, Modifier.weight(1f))
-                        SyncStatBox("Needs review", "${summary.needsReviewCount}", StocklineColors.ErrorBg, StocklineColors.ErrorFg, Modifier.weight(1f))
-                        SyncStatBox("Synced", "${summary.syncedSalesCount}", StocklineColors.SuccessBg, StocklineColors.SuccessFg, Modifier.weight(1f))
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(Icons.Default.Print, contentDescription = null, tint = StocklineColors.ForestGreen, modifier = Modifier.size(16.dp))
+                            Text("Printer", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = StocklineColors.ForestGreen)
+                        }
                     }
+                }
 
-                    Text(
-                        text = "Last sync: ${formatTime(summary.lastSyncAt)} · Printer: ${savedPrinter?.name ?: "Not selected yet"}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StocklineColors.MutedText,
-                    )
-
-                    if (!syncState.statusMessage.isNullOrBlank()) {
-                        Text(
-                            text = syncState.statusMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = StocklineColors.PrimaryGreen,
-                        )
-                    }
-
-                    if (summary.sessionExpired) {
-                        Surface(
-                            color = StocklineColors.ErrorBg,
-                            shape = RoundedCornerShape(10.dp),
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, StocklineColors.BorderSoft),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Row(
-                                modifier = Modifier.padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (syncState.isOnline) Icons.Default.CloudDone else Icons.Default.CloudOff,
+                                    contentDescription = null,
+                                    tint = if (syncState.isOnline) StocklineColors.PrimaryGreen else StocklineColors.WarningFg,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = if (syncState.isOnline) "Online · Auto-sync active" else "Offline mode",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = StocklineColors.ForestGreen,
+                                )
+                            }
+                            StatusPill(
+                                text = "Device ${session.deviceCode}",
+                                background = Color(0xFFEAF2ED),
+                                foreground = StocklineColors.DarkText,
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ReceiptMetricCard(
+                                icon = Icons.Default.ShoppingCart,
+                                label = "Total Sales",
+                                value = MoneyFormat.formatLkr(totalSalesAmount),
+                                bg = Color(0xFFE5F5EC),
+                                fg = StocklineColors.ForestGreen,
+                                iconTint = StocklineColors.PrimaryGreen,
+                                modifier = Modifier.weight(1.15f),
+                            )
+                            ReceiptMetricCard(
+                                icon = Icons.Default.Payments,
+                                label = "Credit Due",
+                                value = MoneyFormat.formatLkr(creditOutstandingTotal),
+                                bg = Color(0xFFFDF2DA),
+                                fg = Color(0xFF834713),
+                                iconTint = Color(0xFFC47A16),
+                                modifier = Modifier.weight(1.15f),
+                            )
+                            ReceiptMetricCard(
+                                icon = Icons.Default.CheckCircleOutline,
+                                label = if (summary.totalPending > 0) "Synced (${summary.totalPending} pend)" else "Synced",
+                                value = "${summary.syncedSalesCount}",
+                                bg = Color(0xFFE5F5EC),
+                                fg = StocklineColors.ForestGreen,
+                                iconTint = Color(0xFF1A8754),
+                                modifier = Modifier.weight(0.8f),
+                            )
+                        }
+
+                        if (!syncState.statusMessage.isNullOrBlank()) {
+                            Text(
+                                text = "${syncState.statusMessage} · Last sync: ${formatTime(summary.lastSyncAt)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = StocklineColors.MutedText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else {
+                            Text(
+                                text = "Last sync: ${formatTime(summary.lastSyncAt)} · Printer: ${savedPrinter?.name ?: "Not set"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = StocklineColors.MutedText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        if (summary.sessionExpired) {
+                            Surface(
+                                color = StocklineColors.ErrorBg,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Row(
+                                    modifier = Modifier.padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Icon(Icons.Default.Warning, contentDescription = null, tint = StocklineColors.ErrorFg)
-                                    Text(
-                                        "Session expired. Re-enter password to sync.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = StocklineColors.ErrorFg,
-                                    )
-                                }
-                                TextButton(onClick = { showReauthDialog = true }) {
-                                    Text("Sign in")
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Icon(Icons.Default.Warning, contentDescription = null, tint = StocklineColors.ErrorFg, modifier = Modifier.size(18.dp))
+                                        Text(
+                                            "Session expired. Re-enter password to sync.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = StocklineColors.ErrorFg,
+                                        )
+                                    }
+                                    TextButton(onClick = { showReauthDialog = true }) {
+                                        Text("Sign in")
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Button(
-                            onClick = {
-                                if (summary.sessionExpired) showReauthDialog = true else onSyncNow()
-                            },
-                            enabled = !syncState.isSyncing,
-                            modifier = Modifier.weight(1f),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.size(6.dp))
-                            Text(if (syncState.isSyncing) "Syncing…" else "Sync Now")
-                        }
-                        OutlinedButton(
-                            onClick = onOpenPrinterTest,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(Icons.Default.Bluetooth, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.size(6.dp))
-                            Text("Printer")
+                            val syncBrush = Brush.horizontalGradient(listOf(Color(0xFF198D60), Color(0xFF0A543E)))
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(syncBrush)
+                                    .clickable(enabled = !syncState.isSyncing) {
+                                        if (summary.sessionExpired) showReauthDialog = true else onSyncNow()
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Default.Sync, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+                                    Text(
+                                        text = if (syncState.isSyncing) "Syncing…" else "Sync Now",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                    )
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = { showSalesReportDialog = true },
+                                shape = RoundedCornerShape(22.dp),
+                                border = BorderStroke(1.dp, StocklineColors.BorderSoft),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp),
+                            ) {
+                                Icon(Icons.Default.BarChart, contentDescription = null, tint = StocklineColors.PrimaryGreen, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Sales Report", color = StocklineColors.ForestGreen, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            }
                         }
                     }
                 }
@@ -275,10 +436,12 @@ fun ReceiptsAndSyncScreen(
         if (unresolvedCollections.isNotEmpty()) {
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = StocklineColors.CardWhite),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
                     border = BorderStroke(1.dp, StocklineColors.BorderSoft),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -288,6 +451,7 @@ fun ReceiptsAndSyncScreen(
                             "Credit collections waiting (${unresolvedCollections.size})",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
+                            color = StocklineColors.ForestGreen,
                         )
                         unresolvedCollections.forEach { col ->
                             Row(
@@ -321,7 +485,10 @@ fun ReceiptsAndSyncScreen(
         }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -329,45 +496,105 @@ fun ReceiptsAndSyncScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     MethodFilter.entries.forEach { item ->
-                        FilterChip(
-                            selected = methodFilter == item,
-                            onClick = { methodFilter = item },
-                            label = { Text(item.label) },
-                        )
+                        val selected = methodFilter == item
+                        val chipIcon = when (item) {
+                            MethodFilter.ALL -> Icons.Default.Check
+                            MethodFilter.CASH -> Icons.Default.Payments
+                            MethodFilter.CREDIT -> Icons.Default.CreditCard
+                            MethodFilter.DUE_CREDIT -> Icons.Default.Schedule
+                        }
+                        Surface(
+                            color = if (selected) Color(0xFFDDF5E6) else Color.White,
+                            border = BorderStroke(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) StocklineColors.PrimaryGreen else StocklineColors.BorderSoft,
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { methodFilter = item },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = chipIcon,
+                                    contentDescription = null,
+                                    tint = if (selected) StocklineColors.ForestGreen else StocklineColors.MutedText,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = item.label,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) StocklineColors.ForestGreen else StocklineColors.DarkText,
+                                )
+                            }
+                        }
                     }
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ReceiptFilter.entries.forEach { item ->
-                        FilterChip(
-                            selected = syncFilter == item,
-                            onClick = { syncFilter = item },
-                            label = { Text(item.label) },
-                        )
-                    }
-                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    SyncStatBox(
-                        label = "Cash (${filteredSales.count { it.method == PaymentMethod.CASH }})",
-                        value = MoneyFormat.formatLkr(cashTotal),
-                        bg = StocklineColors.SuccessBg,
-                        fg = StocklineColors.SuccessFg,
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Search by invoice no., shop or amount", color = StocklineColors.MutedText) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = StocklineColors.MutedText) },
+                        shape = RoundedCornerShape(26.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            unfocusedContainerColor = Color.White,
+                            focusedContainerColor = Color.White,
+                            unfocusedBorderColor = StocklineColors.BorderSoft,
+                            focusedBorderColor = StocklineColors.PrimaryGreen,
+                        ),
+                        singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
-                    SyncStatBox(
-                        label = "Credit due (${filteredSales.count { it.method == PaymentMethod.CREDIT && it.outstandingCents > 0L }})",
-                        value = MoneyFormat.formatLkr(creditOutstandingTotal),
-                        bg = StocklineColors.WarningBg,
-                        fg = StocklineColors.WarningFg,
-                        modifier = Modifier.weight(1f),
-                    )
+
+                    Box {
+                        Surface(
+                            color = if (syncFilter == ReceiptFilter.ALL) Color.White else StocklineColors.SuccessBg,
+                            border = BorderStroke(
+                                1.dp,
+                                if (syncFilter == ReceiptFilter.ALL) StocklineColors.BorderSoft else StocklineColors.PrimaryGreen,
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { filterMenuOpen = true },
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.FilterAlt,
+                                    contentDescription = "Filter status",
+                                    tint = StocklineColors.PrimaryGreen,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+
+                        DropdownMenu(
+                            expanded = filterMenuOpen,
+                            onDismissRequest = { filterMenuOpen = false },
+                        ) {
+                            ReceiptFilter.entries.forEach { statusOption ->
+                                DropdownMenuItem(
+                                    text = { Text(statusOption.label) },
+                                    onClick = {
+                                        syncFilter = statusOption
+                                        filterMenuOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -375,10 +602,12 @@ fun ReceiptsAndSyncScreen(
         if (filteredSales.isEmpty()) {
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = StocklineColors.CardWhite),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
                     border = BorderStroke(1.dp, StocklineColors.BorderSoft),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
                 ) {
                     Text(
                         text = "No receipts match the selected filters.",
@@ -392,17 +621,91 @@ fun ReceiptsAndSyncScreen(
 
         items(filteredSales, key = { it.id }) { sale ->
             Card(
-                colors = CardDefaults.cardColors(containerColor = StocklineColors.CardWhite),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
                 border = BorderStroke(1.dp, StocklineColors.BorderSoft),
-                shape = RoundedCornerShape(14.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
                     .clickable { selectedSale = sale },
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFFDDF5E6)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Description,
+                                    contentDescription = null,
+                                    tint = StocklineColors.PrimaryGreen,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Text(
+                                text = sale.receiptRef,
+                                fontWeight = FontWeight.Bold,
+                                color = StocklineColors.ForestGreen,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            StatusPill(
+                                text = sale.method.label,
+                                background = if (sale.method == PaymentMethod.CASH) StocklineColors.SuccessBg else StocklineColors.WarningBg,
+                                foreground = if (sale.method == PaymentMethod.CASH) StocklineColors.SuccessFg else StocklineColors.WarningFg,
+                            )
+                        }
+                        SyncStatusBadge(sale.syncStatus)
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Default.Storefront, contentDescription = null, tint = StocklineColors.MutedText, modifier = Modifier.size(15.dp))
+                        Text(
+                            text = listOf(sale.shopName, sale.shopArea).filter { it.isNotBlank() }.joinToString(" · "),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = StocklineColors.DarkText,
+                        )
+                    }
+
+                    if (sale.isTransferredRecovery) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Default.PersonOutline, contentDescription = null, tint = StocklineColors.PrimaryGreen, modifier = Modifier.size(15.dp))
+                            Text(
+                                text = if (sale.originalSalesperson.isNotBlank()) {
+                                    "Assigned for recovery (sold by ${sale.originalSalesperson})"
+                                } else {
+                                    "Assigned for credit recovery"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = StocklineColors.PrimaryGreen,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -412,84 +715,72 @@ fun ReceiptsAndSyncScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(sale.receiptRef, fontWeight = FontWeight.Bold, color = StocklineColors.ForestGreen)
-                            StatusPill(
-                                text = sale.method.label,
-                                background = if (sale.method == PaymentMethod.CASH) StocklineColors.SuccessBg else StocklineColors.WarningBg,
-                                foreground = if (sale.method == PaymentMethod.CASH) StocklineColors.SuccessFg else StocklineColors.WarningFg,
+                            Icon(Icons.Default.CalendarToday, contentDescription = null, tint = StocklineColors.MutedText, modifier = Modifier.size(14.dp))
+                            Text(
+                                text = formatTime(sale.occurredAt),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = StocklineColors.MutedText,
                             )
                         }
-                        SyncStatusBadge(sale.syncStatus)
-                    }
-                    Text(
-                        text = listOf(sale.shopName, sale.shopArea).filter { it.isNotBlank() }.joinToString(" · "),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    if (sale.isTransferredRecovery) {
-                        Text(
-                            text = if (sale.originalSalesperson.isNotBlank()) {
-                                "Assigned for recovery (sold by ${sale.originalSalesperson})"
-                            } else {
-                                "Assigned for credit recovery"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = StocklineColors.PrimaryGreen,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = formatTime(sale.occurredAt),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = StocklineColors.MutedText,
-                        )
                         Text(
                             text = MoneyFormat.formatLkr(sale.totalCents),
                             fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
                             color = StocklineColors.PrimaryGreen,
                         )
                     }
-                    if (sale.method == PaymentMethod.CREDIT && sale.outstandingCents > 0L) {
+
+                    if (sale.method == PaymentMethod.CREDIT) {
+                        HorizontalDivider(color = Color(0xFFEAF2ED))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
                                 Text(
                                     text = "Paid: ${MoneyFormat.formatLkr(sale.effectivePaidCents)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = StocklineColors.MutedText,
                                 )
+                                VerticalDivider(color = StocklineColors.BorderSoft, modifier = Modifier.height(14.dp))
                                 Text(
                                     text = "Balance due: ${MoneyFormat.formatLkr(sale.outstandingCents)}",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = StocklineColors.WarningFg,
+                                    color = if (sale.outstandingCents > 0L) StocklineColors.WarningFg else StocklineColors.SuccessFg,
                                 )
                             }
-                            Button(
-                                onClick = { collectingForSale = sale },
-                            ) {
-                                Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.size(6.dp))
-                                Text("Collect")
+
+                            if (sale.outstandingCents > 0L) {
+                                val collectBrush = Brush.horizontalGradient(listOf(Color(0xFF198D60), Color(0xFF0A543E)))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(collectBrush)
+                                        .clickable { collectingForSale = sale }
+                                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Icon(Icons.Default.Payments, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                        Text("Collect", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    }
+                                }
                             }
                         }
-                    } else if (sale.method == PaymentMethod.CREDIT) {
-                        Text(
-                            text = "Credit settled (${MoneyFormat.formatLkr(sale.effectivePaidCents)})",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = StocklineColors.SuccessFg,
-                        )
                     }
+
                     if (!sale.syncError.isNullOrBlank()) {
                         Surface(
                             color = StocklineColors.ErrorBg,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
@@ -524,13 +815,51 @@ fun ReceiptsAndSyncScreen(
                         onSignOut()
                     }
                 },
-                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                border = BorderStroke(1.dp, StocklineColors.BorderSoft),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
             ) {
                 Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.size(8.dp))
                 Text("Sign out (${session.username})")
             }
         }
+    }
+
+    if (showSalesReportDialog) {
+        AlertDialog(
+            onDismissRequest = { showSalesReportDialog = false },
+            title = { Text("Field sales summary") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Invoices shown")
+                        Text("${filteredSales.size}", fontWeight = FontWeight.Bold)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Total sales value")
+                        Text(MoneyFormat.formatLkr(totalSalesAmount), fontWeight = FontWeight.Bold, color = StocklineColors.PrimaryGreen)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Cash sales total")
+                        Text(MoneyFormat.formatLkr(cashTotal), fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Credit balance due")
+                        Text(MoneyFormat.formatLkr(creditOutstandingTotal), fontWeight = FontWeight.Bold, color = StocklineColors.WarningFg)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Pending offline sync")
+                        Text("${summary.totalPending}", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showSalesReportDialog = false }) { Text("Close") }
+            },
+        )
     }
 
     selectedSale?.let { sale ->
@@ -606,114 +935,354 @@ fun ReceiptsAndSyncScreen(
     }
 
     collectingForSale?.let { sale ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val todayStr = remember { colomboDateFormatter.format(Instant.now()) }
         val yesterdayStr = remember { colomboDateFormatter.format(Instant.now().minusSeconds(86_400)) }
         var draftCollectionId by remember(sale.id) { mutableStateOf(UUID.randomUUID().toString()) }
         var amountInput by remember(sale.id) { mutableStateOf("") }
         var collectionDate by remember(sale.id) { mutableStateOf(todayStr) }
         var method by remember(sale.id) { mutableStateOf(CollectionMethod.CASH) }
+        var noteInput by remember(sale.id) { mutableStateOf("") }
         var error by remember(sale.id) { mutableStateOf<String?>(null) }
 
         val parsedCents = MoneyFormat.parseLkrToCents(amountInput)
         val parsedDate = remember(collectionDate) { runCatching { LocalDate.parse(collectionDate.trim()) }.getOrNull() }
         val valid = parsedCents != null && parsedCents in 1L..sale.outstandingCents && parsedDate != null
 
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = { collectingForSale = null },
-            title = { Text("Collect credit balance") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("${sale.receiptRef} · ${sale.shopName}", fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Remaining balance: ${MoneyFormat.formatLkr(sale.outstandingCents)}",
-                        color = StocklineColors.WarningFg,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            amountInput = String.format(java.util.Locale.US, "%.2f", sale.outstandingCents / 100.0)
-                            error = null
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Fill full balance (${MoneyFormat.formatLkr(sale.outstandingCents)})")
-                    }
-                    OutlinedTextField(
-                        value = amountInput,
-                        onValueChange = {
-                            amountInput = it
-                            error = null
-                        },
-                        label = { Text("Collected amount (LKR)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = collectionDate,
-                        onValueChange = {
-                            collectionDate = it
-                            error = null
-                        },
-                        label = { Text("Collection date (YYYY-MM-DD)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = collectionDate == todayStr,
-                            onClick = { collectionDate = todayStr },
-                            label = { Text("Today") },
-                        )
-                        FilterChip(
-                            selected = collectionDate == yesterdayStr,
-                            onClick = { collectionDate = yesterdayStr },
-                            label = { Text("Yesterday") },
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CollectionMethod.entries.forEach { m ->
-                            FilterChip(
-                                selected = method == m,
-                                onClick = { method = m },
-                                label = { Text(m.label) },
-                            )
-                        }
-                    }
-                    if (error != null) {
-                        Text(error!!, color = StocklineColors.ErrorFg, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = valid,
-                    onClick = {
-                        val cents = parsedCents ?: return@Button
-                        val dateObj = parsedDate ?: return@Button
-                        val collectedAtIso = if (collectionDate.trim() == todayStr) {
-                            Instant.now().toString()
-                        } else {
-                            dateObj.atTime(12, 0).atZone(colomboZone).toInstant().toString()
-                        }
-                        onCollectCredit(draftCollectionId, sale.id, cents, method, collectedAtIso)
-                            .onSuccess { record ->
-                                val remaining = (sale.outstandingCents - cents).coerceAtLeast(0L)
-                                collectingForSale = null
-                                justCollected = record to remaining
-                            }
-                            .onFailure { err ->
-                                error = err.message ?: "Could not save collection."
-                            }
-                    },
+            sheetState = sheetState,
+            containerColor = Color.White,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("Save collection")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFDDF5E6)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Default.Payments, contentDescription = null, tint = StocklineColors.PrimaryGreen, modifier = Modifier.size(22.dp))
+                        }
+                        Column {
+                            Text("Collect Credit Balance", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = StocklineColors.ForestGreen)
+                            Text("Record a payment against a credit sale", style = MaterialTheme.typography.bodySmall, color = StocklineColors.MutedText)
+                        }
+                    }
+                    IconButton(onClick = { collectingForSale = null }) {
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = StocklineColors.MutedText)
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { collectingForSale = null }) { Text("Cancel") }
-            },
-        )
+
+                Surface(
+                    color = Color(0xFFF3FAF5),
+                    border = BorderStroke(1.dp, StocklineColors.BorderSoft),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFFD9F3E3)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Default.Description, contentDescription = null, tint = StocklineColors.PrimaryGreen, modifier = Modifier.size(18.dp))
+                                }
+                                Column {
+                                    Text(sale.receiptRef, fontWeight = FontWeight.Bold, color = StocklineColors.ForestGreen)
+                                    Text(
+                                        text = listOf(sale.shopName, sale.shopArea).filter { it.isNotBlank() }.joinToString(" · "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = StocklineColors.MutedText,
+                                    )
+                                }
+                            }
+                            StatusPill(text = "Credit", background = StocklineColors.WarningBg, foreground = StocklineColors.WarningFg)
+                        }
+
+                        HorizontalDivider(color = Color(0xFFDDEBE2))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Balance Due", style = MaterialTheme.typography.labelSmall, color = StocklineColors.MutedText)
+                                Text(
+                                    text = MoneyFormat.formatLkr(sale.outstandingCents),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = StocklineColors.WarningFg,
+                                )
+                            }
+                            VerticalDivider(color = StocklineColors.BorderSoft, modifier = Modifier.height(34.dp))
+                            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                                Text("Invoice Total", style = MaterialTheme.typography.labelSmall, color = StocklineColors.MutedText)
+                                Text(
+                                    text = MoneyFormat.formatLkr(sale.totalCents),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = StocklineColors.ForestGreen,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Default.Payments, contentDescription = null, tint = StocklineColors.MutedText, modifier = Modifier.size(15.dp))
+                        Text("Collected Amount (LKR)", style = MaterialTheme.typography.labelMedium, color = StocklineColors.DarkText, fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = amountInput,
+                            onValueChange = {
+                                amountInput = it
+                                error = null
+                            },
+                            placeholder = { Text("0.00") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f),
+                        )
+                        listOf(25 to "25%", 50 to "50%", 100 to "100%").forEach { (pct, lbl) ->
+                            val pctCents = ((sale.outstandingCents * pct) / 100L).coerceIn(1L, sale.outstandingCents)
+                            Surface(
+                                color = Color(0xFFE5F5EC),
+                                border = BorderStroke(1.dp, StocklineColors.BorderSoft),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        amountInput = String.format(java.util.Locale.US, "%.2f", pctCents / 100.0)
+                                        error = null
+                                    },
+                            ) {
+                                Text(
+                                    text = lbl,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = StocklineColors.PrimaryGreen,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Default.CalendarToday, contentDescription = null, tint = StocklineColors.MutedText, modifier = Modifier.size(15.dp))
+                        Text("Collection Date", style = MaterialTheme.typography.labelMedium, color = StocklineColors.DarkText, fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = collectionDate,
+                            onValueChange = {
+                                collectionDate = it
+                                error = null
+                            },
+                            trailingIcon = { Icon(Icons.Default.CalendarToday, contentDescription = null, tint = StocklineColors.MutedText, modifier = Modifier.size(16.dp)) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f),
+                        )
+                        listOf(todayStr to "Today", yesterdayStr to "Yesterday").forEach { (dateVal, lbl) ->
+                            val isSelected = collectionDate == dateVal
+                            Surface(
+                                color = if (isSelected) Color(0xFFDDF5E6) else Color.White,
+                                border = BorderStroke(1.dp, if (isSelected) StocklineColors.PrimaryGreen else StocklineColors.BorderSoft),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { collectionDate = dateVal },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (isSelected) {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = StocklineColors.PrimaryGreen, modifier = Modifier.size(14.dp))
+                                    }
+                                    Text(lbl, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = StocklineColors.ForestGreen)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Default.CreditCard, contentDescription = null, tint = StocklineColors.MutedText, modifier = Modifier.size(15.dp))
+                        Text("Payment Method", style = MaterialTheme.typography.labelMedium, color = StocklineColors.DarkText, fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CollectionMethod.entries.forEach { m ->
+                            val selected = method == m
+                            val mIcon = when (m) {
+                                CollectionMethod.CASH -> Icons.Default.Payments
+                                CollectionMethod.BANK -> Icons.Default.AccountBalance
+                            }
+                            Surface(
+                                color = if (selected) Color(0xFFDDF5E6) else Color.White,
+                                border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) StocklineColors.PrimaryGreen else StocklineColors.BorderSoft),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { method = m },
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (selected) Icons.Default.Check else mIcon,
+                                        contentDescription = null,
+                                        tint = if (selected) StocklineColors.PrimaryGreen else StocklineColors.MutedText,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = if (m == CollectionMethod.BANK) "Bank Transfer" else m.label,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = StocklineColors.ForestGreen,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Default.EditNote, contentDescription = null, tint = StocklineColors.MutedText, modifier = Modifier.size(16.dp))
+                        Text("Note (optional)", style = MaterialTheme.typography.labelMedium, color = StocklineColors.DarkText, fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedTextField(
+                        value = noteInput,
+                        onValueChange = { noteInput = it },
+                        placeholder = { Text("e.g. Partial payment received") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                if (error != null) {
+                    Text(error!!, color = StocklineColors.ErrorFg, style = MaterialTheme.typography.bodySmall)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { collectingForSale = null },
+                        shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(1.dp, StocklineColors.BorderSoft),
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .height(48.dp),
+                    ) {
+                        Text("Cancel", color = StocklineColors.DarkText, fontWeight = FontWeight.SemiBold)
+                    }
+
+                    val saveBrush = if (valid) {
+                        Brush.horizontalGradient(listOf(Color(0xFF198D60), Color(0xFF0A543E)))
+                    } else {
+                        Brush.horizontalGradient(listOf(Color(0xFF93B3A5), Color(0xFF7B9D8F)))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(saveBrush)
+                            .clickable(enabled = valid && !savingCollection) {
+                                val cents = parsedCents ?: return@clickable
+                                val dateObj = parsedDate ?: return@clickable
+                                val collectedAtIso = if (collectionDate.trim() == todayStr) {
+                                    Instant.now().toString()
+                                } else {
+                                    dateObj.atTime(12, 0).atZone(colomboZone).toInstant().toString()
+                                }
+                                savingCollection = true
+                                scope.launch {
+                                    onCollectCredit(draftCollectionId, sale.id, cents, method, collectedAtIso)
+                                        .onSuccess { record ->
+                                            val remaining = (sale.outstandingCents - cents).coerceAtLeast(0L)
+                                            collectingForSale = null
+                                            justCollected = record to remaining
+                                        }
+                                        .onFailure { err ->
+                                            error = err.message ?: "Could not save collection."
+                                        }
+                                    savingCollection = false
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Text("Save Collection", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     justCollected?.let { (collection, remaining) ->
@@ -820,24 +1389,40 @@ fun ReceiptsAndSyncScreen(
 }
 
 @Composable
-private fun SyncStatBox(
+private fun ReceiptMetricCard(
+    icon: ImageVector,
     label: String,
     value: String,
     bg: Color,
     fg: Color,
+    iconTint: Color,
     modifier: Modifier = Modifier,
 ) {
     Surface(
         color = bg,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(14.dp),
         modifier = modifier,
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = fg)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = fg)
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                color = fg.copy(alpha = 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = value,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

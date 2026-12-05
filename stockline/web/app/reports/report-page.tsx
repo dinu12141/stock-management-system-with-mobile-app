@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { apiRequest, requireAdminSession } from "../api-client";
+import { apiRequest, readSessionToken, requireAdminSession } from "../api-client";
 import { displayDay, lkr, net, shiftedDay, type Report, type ReportRow } from "../sales-data";
 import { WorkspaceLayout } from "../workspace-layout";
 import { reportFilters, type ReportMode, type ReportParams } from "./report-data";
@@ -40,12 +40,13 @@ function SalespeopleTable({ rows, heading }: { rows: ReportRow[]; heading: strin
 }
 
 export async function ReportPage({ mode, searchParams }: { mode: ReportMode; searchParams: Promise<ReportParams> }) {
-  const { token } = await requireAdminSession();
-  const filters = reportFilters(mode, await searchParams);
+  const [token, resolvedParams] = await Promise.all([readSessionToken(), searchParams]);
+  const filters = reportFilters(mode, resolvedParams);
   const query = new URLSearchParams({ from: filters.from, to: filters.to, route: filters.route });
   const historyStart = new Date(filters.month + "-01");
   historyStart.setUTCMonth(historyStart.getUTCMonth() - 5);
-  const [report, history] = await Promise.all([
+  const [, report, history] = await Promise.all([
+    requireAdminSession(),
     apiRequest<Report>(`reports?${query}`, { token }),
     mode === "monthly" ? apiRequest<Report>(`reports?${new URLSearchParams({ ...Object.fromEntries(query), from: historyStart.toISOString().slice(0, 10) })}`, { token }) : null,
   ]);

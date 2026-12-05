@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { signOut } from "./actions";
 import { requireAdminSession } from "./api-client";
 import { Brand } from "./brand";
+import { SidebarNav } from "./sidebar-nav";
 
 const navigation = [
   { label: "Overview", icon: "▦", href: "/overview", section: "overview" },
@@ -22,15 +23,7 @@ export async function WorkspaceLayout({ children, current }: { children: ReactNo
     <div className="workspace">
       <aside className="sidebar">
         <Link href="/overview" className="brand-link"><Brand /></Link>
-        <nav aria-label="Admin workspace">
-          <p>Workspace</p>
-          {navigation.map(({ label, icon, href, section }) => {
-            const content = <><span aria-hidden="true">{icon}</span>{label}</>;
-            return href
-              ? <Link href={href} key={label} aria-current={current === section ? "page" : undefined}>{content}</Link>
-              : <span className="sidebar-pending" key={label} aria-disabled="true">{content}<span className="sr-only"> (coming soon)</span></span>;
-          })}
-        </nav>
+        <SidebarNav items={navigation} current={current} />
         <div className="sidebar-account">
           <span className="sidebar-avatar" aria-hidden="true">{initials}</span>
           <span>{account.displayName}<small>Inventory admin</small></span>
