@@ -87,8 +87,7 @@ object SyncCoordinator {
             scope.launch {
                 val db = StocklineDatabase.getInstance(appContext)
                 val session = db.getActiveSession() ?: return@launch
-                val summary = db.getSyncSummary(session.officerId)
-                if (summary.totalPending > 0 && !session.sessionExpired) {
+                if (!session.sessionExpired) {
                     syncNow(appContext)
                 }
             }

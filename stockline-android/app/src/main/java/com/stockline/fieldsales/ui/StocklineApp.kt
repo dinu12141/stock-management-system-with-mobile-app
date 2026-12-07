@@ -54,6 +54,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -63,6 +64,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -146,6 +151,28 @@ fun StocklineApp() {
 
     LaunchedEffect(Unit) {
         SyncCoordinator.startMonitoringNetwork(context)
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && session != null && SyncCoordinator.state.value.isOnline) {
+                scope.launch { SyncCoordinator.syncNow(context) }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(session?.officerId, syncState.isOnline) {
+        val active = session ?: return@LaunchedEffect
+        if (!syncState.isOnline || active.sessionExpired) return@LaunchedEffect
+        while (true) {
+            delay(25_000L)
+            if (SyncCoordinator.state.value.isOnline && session != null) {
+                SyncCoordinator.syncNow(context)
+            }
+        }
     }
 
     LaunchedEffect(refreshTick, syncState.lastCompletedEpochMs) {
