@@ -431,6 +431,38 @@ export class StockController {
     return rows;
   }
 
+  @Get('settings/company')
+  @Header('Cache-Control', 'no-store')
+  async getCompanySettings(@Headers('authorization') authorization?: string) {
+    await this.accounts.currentAccount(authorization);
+    const { rows: [row] } = await this.database.pool.query<{ companyName: string; address: string; phone: string }>(
+      'SELECT company_name AS "companyName", address, phone FROM company_settings WHERE id = 1',
+    );
+    return row ?? { companyName: 'COSMO STOCK MANAGEMENT', address: '', phone: '' };
+  }
+
+  @Patch('settings/company')
+  @Header('Cache-Control', 'no-store')
+  async updateCompanySettings(
+    @Headers('authorization') authorization: string | undefined,
+    @Body() body?: { companyName?: unknown; address?: unknown; phone?: unknown },
+  ) {
+    await this.requireRole('admin', authorization);
+    const companyName = typeof body?.companyName === 'string' && body.companyName.trim()
+      ? body.companyName.trim().slice(0, 80)
+      : 'COSMO STOCK MANAGEMENT';
+    const address = typeof body?.address === 'string' ? body.address.trim().slice(0, 140) : '';
+    const phone = typeof body?.phone === 'string' ? body.phone.trim().slice(0, 40) : '';
+    const { rows: [row] } = await this.database.pool.query<{ companyName: string; address: string; phone: string }>(
+      `INSERT INTO company_settings (id, company_name, address, phone)
+       VALUES (1, $1, $2, $3)
+       ON CONFLICT (id) DO UPDATE SET company_name = EXCLUDED.company_name, address = EXCLUDED.address, phone = EXCLUDED.phone
+       RETURNING company_name AS "companyName", address, phone`,
+      [companyName, address, phone],
+    );
+    return row;
+  }
+
   private async requireRole(role: 'admin' | 'officer', authorization?: string) {
     const account = await this.accounts.currentAccount(authorization);
     if (account.role !== role) throw new ForbiddenException('This operation requires a different account role.');

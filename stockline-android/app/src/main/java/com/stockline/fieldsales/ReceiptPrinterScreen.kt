@@ -103,6 +103,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stockline.fieldsales.data.CompanyProfile
 import com.stockline.fieldsales.data.StocklineDatabase
 import com.stockline.fieldsales.model.LocalCollectionRecord
 import com.stockline.fieldsales.model.LocalSaleRecord
@@ -147,6 +148,7 @@ internal fun ReceiptPrinterScreen(
     val context = LocalContext.current
     val database = remember(context) { StocklineDatabase.getInstance(context) }
     var savedPrinter by remember { mutableStateOf<SavedPrinter?>(null) }
+    var companyProfile by remember { mutableStateOf(CompanyProfile()) }
     val adapter = remember(context) { context.getSystemService(BluetoothManager::class.java)?.adapter }
     val scope = rememberCoroutineScope()
 
@@ -175,7 +177,10 @@ internal fun ReceiptPrinterScreen(
     }
 
     LaunchedEffect(database) {
-        val loaded = withContext(Dispatchers.IO) { database.getSavedPrinter() }
+        val (loaded, loadedCompany) = withContext(Dispatchers.IO) {
+            database.getSavedPrinter() to database.getCompanyProfile()
+        }
+        companyProfile = loadedCompany
         savedPrinter = loaded
         if (loaded != null) {
             activeConfig = loaded
@@ -402,6 +407,7 @@ internal fun ReceiptPrinterScreen(
         officerName,
         activeColumns,
         effectivePrinterName,
+        companyProfile,
     ) {
         when {
             sale != null -> ReceiptFormatter.formatReceipt(
@@ -409,16 +415,25 @@ internal fun ReceiptPrinterScreen(
                 officerName = officerName,
                 isReprint = sale.printCount > 0,
                 columns = activeColumns,
+                companyName = companyProfile.companyName,
+                companyAddress = companyProfile.address,
+                companyPhone = companyProfile.phone,
             )
             collection != null -> ReceiptFormatter.formatCollectionReceipt(
                 collection = collection,
                 remainingBalanceCents = collectionRemainingCents,
                 officerName = officerName,
                 columns = activeColumns,
+                companyName = companyProfile.companyName,
+                companyAddress = companyProfile.address,
+                companyPhone = companyProfile.phone,
             )
             sample -> ReceiptFormatter.formatSampleReceipt(
                 columns = activeColumns,
                 printerName = effectivePrinterName,
+                companyName = companyProfile.companyName,
+                companyAddress = companyProfile.address,
+                companyPhone = companyProfile.phone,
             )
             else -> receiptText
         }
@@ -451,22 +466,12 @@ internal fun ReceiptPrinterScreen(
             try {
                 val payload = withContext(Dispatchers.Default) {
                     database.savePrinterConfig(activeConfig.copy(name = printer.name, address = printer.address))
-                    if (ReceiptBitmapRenderer.containsNonAscii(textToPrint)) {
-                        ReceiptBitmapRenderer.toRasterEscPosBytes(
-                            receiptText = textToPrint,
-                            columns = activeConfig.paperColumns,
-                            autoCut = activeConfig.autoCut,
-                            extraFeedLines = activeConfig.extraFeedLines,
-                        )
-                    } else {
-                        ReceiptFormatter.toAdaptiveEscPosBytes(
-                            receiptText = textToPrint,
-                            columns = activeConfig.paperColumns,
-                            styled = activeConfig.escPosStyled,
-                            autoCut = activeConfig.autoCut,
-                            extraFeedLines = activeConfig.extraFeedLines,
-                        )
-                    }
+                    ReceiptBitmapRenderer.toRasterEscPosBytes(
+                        receiptText = textToPrint,
+                        columns = activeConfig.paperColumns,
+                        autoCut = activeConfig.autoCut,
+                        extraFeedLines = activeConfig.extraFeedLines,
+                    )
                 }
                 val modeUsed = BluetoothPrinterManager.printPayload(
                     context = context,
@@ -764,6 +769,9 @@ internal fun ReceiptPrinterScreen(
                                     val testPayload = ReceiptFormatter.formatSampleReceipt(
                                         columns = activeColumns,
                                         printerName = effectivePrinterName,
+                                        companyName = companyProfile.companyName,
+                                        companyAddress = companyProfile.address,
+                                        companyPhone = companyProfile.phone,
                                     )
                                     sendToPrinter(testPayload, recordSalePrint = false)
                                 },
@@ -888,6 +896,7 @@ internal fun ReceiptPrinterScreen(
                 activeColumns = activeColumns,
                 showRawPreview = showRawPreview,
                 rawText = renderedReceipt,
+                companyProfile = companyProfile,
                 onToggleRaw = { showRawPreview = !showRawPreview },
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
@@ -921,6 +930,7 @@ private fun PaperReceiptCard(
     activeColumns: Int,
     showRawPreview: Boolean,
     rawText: String,
+    companyProfile: CompanyProfile = CompanyProfile(),
     onToggleRaw: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -949,16 +959,25 @@ private fun PaperReceiptCard(
                 Spacer(Modifier.width(10.dp))
                 Column(horizontalAlignment = Alignment.Start) {
                     Text(
-                        text = "COSMO STOCK MANAGEMENT",
+                        text = companyProfile.companyName.ifBlank { "COSMO STOCK MANAGEMENT" },
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 14.sp,
+                        fontSize = 17.sp,
                         color = StocklineColors.ForestGreen,
                     )
-                    Text(
-                        text = "Field Sales & Distribution",
-                        fontSize = 11.sp,
-                        color = StocklineColors.MutedText,
-                    )
+                    if (companyProfile.address.isNotBlank()) {
+                        Text(
+                            text = companyProfile.address,
+                            fontSize = 10.sp,
+                            color = StocklineColors.MutedText,
+                        )
+                    }
+                    if (companyProfile.phone.isNotBlank()) {
+                        Text(
+                            text = "Tel: ${companyProfile.phone}",
+                            fontSize = 10.sp,
+                            color = StocklineColors.MutedText,
+                        )
+                    }
                 }
             }
 
@@ -1051,8 +1070,8 @@ private fun PaperReceiptCard(
                     ) {
                         Text(
                             text = line.name,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
                             color = StocklineColors.DarkText,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -1157,21 +1176,21 @@ private fun PaperReceiptCard(
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-                    Text("Ceylon Tea 100g", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1.9f))
+                    Text("ජෙලි 10", fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1.9f))
                     Text("2", fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(0.6f))
-                    Text("250.00", fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-                    Text("500.00", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1.1f))
+                    Text("10.00", fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                    Text("20.00", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1.1f))
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-                    Text("Brown Sugar 1kg", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1.9f))
+                    Text("මුරුක්කු 10", fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1.9f))
                     Text("1", fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(0.6f))
-                    Text("380.00", fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-                    Text("380.00", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1.1f))
+                    Text("10.00", fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                    Text("10.00", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1.1f))
                 }
                 HorizontalDivider(color = StocklineColors.BorderSoft)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Total", fontWeight = FontWeight.Bold, color = StocklineColors.ForestGreen)
-                    Text("LKR 880.00", fontWeight = FontWeight.Bold, color = StocklineColors.ForestGreen)
+                    Text("LKR 30.00", fontWeight = FontWeight.Bold, color = StocklineColors.ForestGreen)
                 }
             }
 
@@ -1194,6 +1213,13 @@ private fun PaperReceiptCard(
                     )
                 }
             }
+            Text(
+                text = ReceiptFormatter.POWERED_BY_FOOTER,
+                fontSize = 10.sp,
+                color = StocklineColors.MutedText,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         // Bottom serrated zigzag paper edge

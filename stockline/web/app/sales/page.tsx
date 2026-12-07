@@ -4,7 +4,7 @@ import { ApiError, apiRequest, readSessionToken, requireAdminSession, type Offic
 import { invoiceNumber, lkr, type Invoice, type Receipt } from "../sales-data";
 import { WorkspaceLayout } from "../workspace-layout";
 import { AssignRecoveryForm, CollectionForm } from "./invoice-adjustments";
-import { InvoiceViewCard } from "./invoice-view-card";
+import { CompanyHeaderSettings, InvoiceViewCard, type CompanySettings } from "./invoice-view-card";
 
 export default async function SalesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [token, params] = await Promise.all([readSessionToken(), searchParams]);
@@ -13,11 +13,12 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const query = (extra: Record<string, string> = {}) => new URLSearchParams({ ...filters, ...extra }).toString();
   const reference = text("invoice");
   const requestedInvoiceId = /^[0-9a-f-]{36}$/i.test(reference) ? reference : undefined;
-  const [, { invoices, page, total }, officers, { areas }, preloadedSelected] = await Promise.all([
+  const [, { invoices, page, total }, officers, { areas }, company, preloadedSelected] = await Promise.all([
     requireAdminSession(),
     apiRequest<{ invoices: Invoice[]; total: number; page: number }>(`sales?${query({ page: text("page") })}`, { token }),
     apiRequest<Officer[]>("officers", { token }),
     apiRequest<{ areas: string[] }>("customers/options", { token }),
+    apiRequest<CompanySettings>("settings/company", { token }).catch(() => ({ companyName: "COSMO STOCK MANAGEMENT", address: "", phone: "" })),
     requestedInvoiceId
       ? apiRequest<Receipt>(`sales/${requestedInvoiceId}`, { token }).catch(error => {
           if (error instanceof ApiError && [400, 404].includes(error.status)) return null;
@@ -39,6 +40,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
         <div><h1>Sales &amp; collections</h1><p>Check each bill, shop location, salesperson and payment balance.</p></div>
         <a className="button secondary" href={`/sales/export?${query()}`}>↓ Export sales</a>
       </div>
+      <CompanyHeaderSettings initial={company} />
       {selected && (params.posted === "returns" || params.posted === "collections" || params.posted === "recovery") &&
         <p role="status" className="form-message success">
           {params.posted === "returns" ? "Return posted." : params.posted === "recovery" ? "Credit recovery assigned." : "Collection saved."}
@@ -72,7 +74,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
         </div>}
       </section>
       {selected && <div className="transfer-header sales-details">
-        <InvoiceViewCard selected={selected} />
+        <InvoiceViewCard selected={selected} company={company} />
         <div className="no-print">
           <CollectionForm key={randomUUID()} invoice={selected} id={randomUUID()} />
           {selected.method === "credit" && <div style={{ marginTop: "1rem" }}>

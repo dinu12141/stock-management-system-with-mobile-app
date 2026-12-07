@@ -55,10 +55,26 @@ object ReceiptBitmapRenderer {
         }
         val headerPaint = Paint(regularPaint).apply {
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            textSize = baseSize + 2f
+            textSize = baseSize + 8f
+        }
+        val subHeaderPaint = Paint(regularPaint).apply {
+            textSize = (baseSize - 3f).coerceAtLeast(15f)
+        }
+        val itemTitlePaint = Paint(regularPaint).apply {
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = baseSize + 4f
+        }
+        val itemPricePaint = Paint(regularPaint).apply {
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = baseSize + 1f
+        }
+        val footerPaint = Paint(regularPaint).apply {
+            textSize = (baseSize - 3.5f).coerceAtLeast(14f)
         }
 
         val rows = mutableListOf<RenderedRow>()
+        var dividerCount = 0
+        var passedItemHeader = false
 
         for ((index, raw) in rawLines.withIndex()) {
             val line = raw.trimEnd('\r')
@@ -70,31 +86,46 @@ object ReceiptBitmapRenderer {
             }
 
             if (trimmed.length >= 8 && trimmed.all { it == '=' || it == '-' }) {
+                dividerCount++
                 val isDouble = trimmed.all { it == '=' }
                 rows += RenderedRow.Divider(doubleLine = isDouble, heightPx = if (isDouble) 12 else 10)
                 continue
             }
 
-            val isHeader = index == 0 || trimmed.contains("COSMO STOCK")
+            val isCompanyTitle = index == 0
+            val isSubHeader = dividerCount == 0 && index > 0
+            val isPoweredBy = trimmed.startsWith("Powered by Cosmo Solutions", ignoreCase = true)
+            val isItemsSection = dividerCount in 2..3 && passedItemHeader
+            if (trimmed.startsWith("Item") && trimmed.contains("Amount")) {
+                passedItemHeader = true
+            }
+
+            val isHeader = isCompanyTitle || trimmed.contains("COSMO STOCK")
             val isEmphasis = isHeader ||
                 trimmed.startsWith("Total:") ||
                 trimmed.startsWith("Balance:") ||
                 trimmed.startsWith("Collected:") ||
                 trimmed.startsWith("Remaining:") ||
-                trimmed.contains("COPY / REPRINT")
+                trimmed.contains("COPY / REPRINT") ||
+                (trimmed.startsWith("Item") && trimmed.contains("Amount"))
 
             // Check if line has a left-right column split (at least 2 consecutive spaces inside trimmed text)
             val gapMatch = Regex("^(.*?)\\s{2,}(\\S.*)$").find(trimmed)
             if (gapMatch != null) {
                 val leftText = gapMatch.groupValues[1].trim()
                 val rightText = gapMatch.groupValues[2].trim()
+                val basePairPaint = when {
+                    isEmphasis -> boldPaint
+                    isItemsSection -> itemPricePaint
+                    else -> regularPaint
+                }
                 val lp = fitPaintForWidth(
-                    if (isEmphasis) boldPaint else regularPaint,
+                    basePairPaint,
                     leftText,
                     usableWidth * 0.58f,
                 )
                 val rp = fitPaintForWidth(
-                    if (isEmphasis) boldPaint else regularPaint,
+                    basePairPaint,
                     rightText,
                     usableWidth - lp.measureText(leftText) - 12f,
                 )
@@ -104,15 +135,24 @@ object ReceiptBitmapRenderer {
                 continue
             }
 
-            // Centered lines: leading 2+ spaces in raw line, or header/thank-you lines
-            val isCentered = line.startsWith("  ") && !trimmed.startsWith("x ") &&
-                !trimmed.contains("LKR ") || isHeader || trimmed.startsWith("Thank you") ||
-                trimmed.startsWith("FIELD SALES") || trimmed.startsWith("Bluetooth printer ready") ||
+            // Centered lines: leading 2+ spaces in raw line, or header/address/phone/thank-you/footer lines
+            val isCentered = isCompanyTitle || isSubHeader || isPoweredBy ||
+                (line.startsWith("  ") && !trimmed.startsWith("x ") && !trimmed.contains("LKR ")) ||
+                trimmed.startsWith("Thank you") ||
+                trimmed.startsWith("CREDIT COLLECTION") ||
+                trimmed.startsWith("Bluetooth printer ready") ||
                 trimmed.startsWith("PRINTER ALIGNMENT")
 
             if (isCentered) {
+                val targetPaint = when {
+                    isCompanyTitle -> headerPaint
+                    isPoweredBy -> footerPaint
+                    isSubHeader -> subHeaderPaint
+                    isEmphasis -> boldPaint
+                    else -> regularPaint
+                }
                 val p = fitPaintForWidth(
-                    if (isHeader) headerPaint else if (isEmphasis) boldPaint else regularPaint,
+                    targetPaint,
                     trimmed,
                     usableWidth,
                 )
@@ -122,11 +162,15 @@ object ReceiptBitmapRenderer {
                 continue
             }
 
-            // Standard left-aligned or Sinhala wrapped text
-            val p = if (isEmphasis) boldPaint else regularPaint
+            // Standard left-aligned or Sinhala wrapped text (larger bold for product items!)
+            val p = when {
+                isItemsSection -> itemTitlePaint
+                isEmphasis -> boldPaint
+                else -> regularPaint
+            }
             val chunks = breakByWidth(trimmed, p, usableWidth)
             val fm = p.fontMetrics
-            val h = ceil(fm.descent - fm.ascent + 7f).toInt()
+            val h = ceil(fm.descent - fm.ascent + 8f).toInt()
             for (chunk in chunks) {
                 rows += RenderedRow.SingleLeft(chunk, p, h, -fm.ascent + 2f)
             }

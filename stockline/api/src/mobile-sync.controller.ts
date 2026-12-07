@@ -87,10 +87,12 @@ export class MobileSyncController {
       const customers = await this.loadOfficerCustomers(officer.id, client);
       const recentInvoices = await this.loadRecentInvoices(officer.id, client);
       const conflicts = await this.loadConflicts(officer, client);
+      const company = await this.loadCompanySettings(client);
 
       return {
         serverTime: new Date().toISOString(),
         officer: profile,
+        company,
         device,
         stock,
         customers,
@@ -193,8 +195,9 @@ export class MobileSyncController {
       [deviceId],
     );
 
-    const [profile, stock, customers, recentInvoices, conflicts] = await Promise.all([
+    const [profile, company, stock, customers, recentInvoices, conflicts] = await Promise.all([
       this.officerProfile(officer),
+      this.loadCompanySettings(),
       this.loadOfficerStock(officer.id),
       this.loadOfficerCustomers(officer.id),
       this.loadRecentInvoices(officer.id),
@@ -205,6 +208,7 @@ export class MobileSyncController {
       serverTime: new Date().toISOString(),
       nextReceiptSeq: deviceRow?.next_receipt_seq ?? 1,
       officer: profile,
+      company,
       customerResults,
       saleResults,
       collectionResults,
@@ -294,6 +298,13 @@ export class MobileSyncController {
       locationId: row?.locationId ?? null,
       locationName: row?.locationName ?? '',
     };
+  }
+
+  private async loadCompanySettings(db: Pick<PoolClient, 'query'> = this.database.pool) {
+    const { rows: [row] } = await db.query<{ companyName: string; address: string; phone: string }>(
+      'SELECT company_name AS "companyName", address, phone FROM company_settings WHERE id = 1',
+    );
+    return row ?? { companyName: 'COSMO STOCK MANAGEMENT', address: '', phone: '' };
   }
 
   private async loadOfficerStock(officerId: string, db: Pick<PoolClient, 'query'> = this.database.pool) {

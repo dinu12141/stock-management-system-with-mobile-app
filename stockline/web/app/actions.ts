@@ -380,3 +380,22 @@ export async function deleteProductAction(sku: string): Promise<{ error: string 
     return errorState(error);
   }
 }
+
+export async function updateCompanySettingsAction(input: {
+  companyName: string;
+  address: string;
+  phone: string;
+}): Promise<{ error: string }> {
+  const { token } = await requireAdminSession();
+  try {
+    await apiRequest("settings/company", {
+      method: "PATCH",
+      token,
+      body: input,
+    });
+    revalidatePath("/sales");
+    return { error: "" };
+  } catch (error) {
+    return errorState(error);
+  }
+}

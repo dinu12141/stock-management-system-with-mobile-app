@@ -3,6 +3,7 @@ package com.stockline.fieldsales.network
 import android.os.Build
 import com.stockline.fieldsales.BuildConfig
 import com.stockline.fieldsales.data.BootstrapPayload
+import com.stockline.fieldsales.data.CompanyProfile
 import com.stockline.fieldsales.data.StocklineDatabase
 import com.stockline.fieldsales.data.SyncItemResult
 import com.stockline.fieldsales.data.SyncResponsePayload
@@ -136,6 +137,7 @@ object StocklineApiClient {
             stock = parseStock(json.getJSONArray("stock")),
             customers = parseCustomers(json.getJSONArray("customers"), officer.getString("id")),
             recentInvoices = parseInvoices(json.optJSONArray("recentInvoices"), officer.getString("id")),
+            company = parseCompany(json.optJSONObject("company")),
         )
     }
 
@@ -262,8 +264,15 @@ object StocklineApiClient {
             stock = parseStock(json.getJSONArray("stock")),
             customers = parseCustomers(json.getJSONArray("customers"), officerId),
             recentInvoices = parseInvoices(json.optJSONArray("recentInvoices"), officerId),
+            company = json.optJSONObject("company")?.let { parseCompany(it) },
         )
     }
+
+    private fun parseCompany(obj: JSONObject?): CompanyProfile = CompanyProfile(
+        companyName = obj?.optString("companyName")?.takeIf { it.isNotBlank() } ?: "COSMO STOCK MANAGEMENT",
+        address = obj?.optString("address").orEmpty().trim(),
+        phone = obj?.optString("phone").orEmpty().trim(),
+    )
 
     private fun parseStock(array: JSONArray): List<StockItem> = List(array.length()) { index ->
         val obj = array.getJSONObject(index)

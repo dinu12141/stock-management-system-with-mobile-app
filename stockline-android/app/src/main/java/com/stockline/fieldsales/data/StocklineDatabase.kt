@@ -21,6 +21,12 @@ import com.stockline.fieldsales.receipt.ReceiptFormatter
 import java.time.Instant
 import java.util.UUID
 
+data class CompanyProfile(
+    val companyName: String = "COSMO STOCK MANAGEMENT",
+    val address: String = "",
+    val phone: String = "",
+)
+
 data class BootstrapPayload(
     val serverTime: String,
     val officerId: String,
@@ -37,6 +43,7 @@ data class BootstrapPayload(
     val stock: List<StockItem>,
     val customers: List<CustomerRecord>,
     val recentInvoices: List<LocalSaleRecord>,
+    val company: CompanyProfile = CompanyProfile(),
 )
 
 data class SyncItemResult(
@@ -56,6 +63,7 @@ data class SyncResponsePayload(
     val stock: List<StockItem>,
     val customers: List<CustomerRecord>,
     val recentInvoices: List<LocalSaleRecord>,
+    val company: CompanyProfile? = null,
 )
 
 class LocalSaleValidationException(message: String) : IllegalStateException(message)
@@ -319,6 +327,19 @@ class StocklineDatabase private constructor(context: Context) :
         "printer_profile_${address.uppercase()}"
 
     @Synchronized
+    fun getCompanyProfile(): CompanyProfile = CompanyProfile(
+        companyName = getState(KEY_COMPANY_NAME)?.takeIf { it.isNotBlank() } ?: "COSMO STOCK MANAGEMENT",
+        address = getState(KEY_COMPANY_ADDRESS).orEmpty(),
+        phone = getState(KEY_COMPANY_PHONE).orEmpty(),
+    )
+
+    private fun saveCompanyProfileInDb(db: SQLiteDatabase, profile: CompanyProfile) {
+        putStateInDb(db, KEY_COMPANY_NAME, profile.companyName.ifBlank { "COSMO STOCK MANAGEMENT" })
+        putStateInDb(db, KEY_COMPANY_ADDRESS, profile.address.trim())
+        putStateInDb(db, KEY_COMPANY_PHONE, profile.phone.trim())
+    }
+
+    @Synchronized
     fun getActiveSession(): OfficerSession? {
         val officerId = getState(KEY_CURRENT_OFFICER_ID) ?: return null
         return getSessionByOfficer(officerId)
@@ -387,6 +408,7 @@ class StocklineDatabase private constructor(context: Context) :
             replaceStockInDb(db, payload.officerId, payload.stock)
             mergeCustomersInDb(db, payload.officerId, payload.customers)
             mergeServerInvoicesInDb(db, payload.officerId, payload.recentInvoices)
+            saveCompanyProfileInDb(db, payload.company)
         }
     }
 
@@ -892,6 +914,7 @@ class StocklineDatabase private constructor(context: Context) :
                 val routeValues = ContentValues().apply { put("route", payload.updatedRoute) }
                 db.update("officer_sessions", routeValues, "officer_id = ?", arrayOf(officerId))
             }
+            payload.company?.let { saveCompanyProfileInDb(db, it) }
             for (result in payload.customerResults) {
                 val values = ContentValues().apply {
                     if (result.synced) {
@@ -1330,6 +1353,9 @@ class StocklineDatabase private constructor(context: Context) :
         private const val KEY_PRINTER_AUTO_CUT = "saved_printer_auto_cut"
         private const val KEY_PRINTER_FEED = "saved_printer_feed"
         private const val KEY_PRINTER_TRANSPORT = "saved_printer_transport"
+        private const val KEY_COMPANY_NAME = "company_name"
+        private const val KEY_COMPANY_ADDRESS = "company_address"
+        private const val KEY_COMPANY_PHONE = "company_phone"
         private const val KEY_DEBUG_API_URL = "debug_api_url"
 
         @Volatile

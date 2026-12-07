@@ -12,6 +12,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 object ReceiptFormatter {
+    const val POWERED_BY_FOOTER = "Powered by Cosmo Solutions - 0717266563"
     private val colomboZone = ZoneId.of("Asia/Colombo")
     private val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(colomboZone)
     private val ctrlChars = Regex("[\\p{Cntrl}]")
@@ -21,14 +22,21 @@ object ReceiptFormatter {
         officerName: String,
         isReprint: Boolean = false,
         columns: Int = 32,
+        companyName: String = "COSMO STOCK MANAGEMENT",
+        companyAddress: String = "",
+        companyPhone: String = "",
     ): String {
         val width = columns.coerceIn(24, 80)
         val dash = "-".repeat(width)
         val doubleDash = if (width >= 40) "=".repeat(width) else dash
+        val effectiveCompany = companyName.ifBlank { "COSMO STOCK MANAGEMENT" }
         return buildString {
-            appendLine(centerText("COSMO STOCK MANAGEMENT", width))
-            if (width >= 40) {
-                appendLine(centerText("FIELD SALES & DISTRIBUTION", width))
+            appendLine(centerText(effectiveCompany, width))
+            if (companyAddress.isNotBlank()) {
+                wrapWords(companyAddress.trim(), width).forEach { appendLine(centerText(it, width)) }
+            }
+            if (companyPhone.isNotBlank()) {
+                appendLine(centerText("Tel: ${companyPhone.trim()}", width))
             }
             if (isReprint) {
                 appendLine(centerText("*** COPY / REPRINT ***", width))
@@ -48,10 +56,8 @@ object ReceiptFormatter {
                 wrapPrefixed("Area: ", sale.shopArea, width).forEach { appendLine(it) }
             }
             appendLine(doubleDash)
-            if (width >= 40) {
-                appendLine(formatLeftRight("ITEM", "AMOUNT", width))
-                appendLine(dash)
-            }
+            appendLine(formatLeftRight("Item  Qty x Price", "Amount", width))
+            appendLine(dash)
             for (line in sale.lines) {
                 val itemName = sanitizeText(line.name)
                 val qtyPrice = "${line.quantity} x ${MoneyFormat.formatLkr(line.priceCents.toLong())}"
@@ -84,6 +90,7 @@ object ReceiptFormatter {
             }
             appendLine(cleanLine(syncNote, width))
             appendLine(centerText("Thank you!", width))
+            appendLine(centerText(POWERED_BY_FOOTER, width))
             appendLine()
             appendLine()
             appendLine()
@@ -95,12 +102,23 @@ object ReceiptFormatter {
         remainingBalanceCents: Long,
         officerName: String,
         columns: Int = 32,
+        companyName: String = "COSMO STOCK MANAGEMENT",
+        companyAddress: String = "",
+        companyPhone: String = "",
     ): String {
         val width = columns.coerceIn(24, 80)
         val dash = "-".repeat(width)
         val doubleDash = if (width >= 40) "=".repeat(width) else dash
+        val effectiveCompany = companyName.ifBlank { "COSMO STOCK MANAGEMENT" }
         return buildString {
-            appendLine(centerText("COSMO STOCK CREDIT COLLECTION", width))
+            appendLine(centerText(effectiveCompany, width))
+            if (companyAddress.isNotBlank()) {
+                wrapWords(companyAddress.trim(), width).forEach { appendLine(centerText(it, width)) }
+            }
+            if (companyPhone.isNotBlank()) {
+                appendLine(centerText("Tel: ${companyPhone.trim()}", width))
+            }
+            appendLine(centerText("CREDIT COLLECTION", width))
             if (width >= 40) {
                 appendLine(doubleDash)
                 appendLine(formatLeftRight("Invoice:", collection.receiptRef, width))
@@ -127,6 +145,7 @@ object ReceiptFormatter {
                 ),
             )
             appendLine(centerText("Thank you!", width))
+            appendLine(centerText(POWERED_BY_FOOTER, width))
             appendLine()
             appendLine()
             appendLine()
@@ -136,18 +155,28 @@ object ReceiptFormatter {
     fun formatSampleReceipt(
         columns: Int = 32,
         printerName: String = "",
+        companyName: String = "COSMO STOCK MANAGEMENT",
+        companyAddress: String = "",
+        companyPhone: String = "",
     ): String {
         val width = columns.coerceIn(24, 80)
         val dash = "-".repeat(width)
         val doubleDash = if (width >= 40) "=".repeat(width) else dash
+        val effectiveCompany = companyName.ifBlank { "COSMO STOCK MANAGEMENT" }
         return buildString {
-            appendLine(centerText("COSMO STOCK MANAGEMENT", width))
+            appendLine(centerText(effectiveCompany, width))
+            if (companyAddress.isNotBlank()) {
+                wrapWords(companyAddress.trim(), width).forEach { appendLine(centerText(it, width)) }
+            }
+            if (companyPhone.isNotBlank()) {
+                appendLine(centerText("Tel: ${companyPhone.trim()}", width))
+            }
             appendLine(centerText("PRINTER ALIGNMENT TEST (${width}c)", width))
             if (printerName.isNotBlank()) {
                 appendLine(centerText(cleanLine(printerName, width), width))
             }
             appendLine(doubleDash)
-            appendLine(formatLeftRight("Item", "Amount", width))
+            appendLine(formatLeftRight("Item  Qty x Price", "Amount", width))
             appendLine(dash)
             appendLine("ජෙලි 10")
             appendLine(formatLeftRight("  2 x LKR 10.00", "LKR 20.00", width))
@@ -157,6 +186,7 @@ object ReceiptFormatter {
             appendLine(formatLeftRight("Total:", "LKR 30.00", width))
             appendLine(dash)
             appendLine(centerText("Bluetooth printer ready.", width))
+            appendLine(centerText(POWERED_BY_FOOTER, width))
             appendLine()
             appendLine()
             appendLine()
