@@ -90,7 +90,7 @@ object ReceiptFormatter {
             }
             appendLine(cleanLine(syncNote, width))
             appendLine(centerText("Thank you!", width))
-            appendLine(centerText(POWERED_BY_FOOTER, width))
+            appendPoweredByFooter(width)
             appendLine()
             appendLine()
             appendLine()
@@ -145,7 +145,7 @@ object ReceiptFormatter {
                 ),
             )
             appendLine(centerText("Thank you!", width))
-            appendLine(centerText(POWERED_BY_FOOTER, width))
+            appendPoweredByFooter(width)
             appendLine()
             appendLine()
             appendLine()
@@ -186,7 +186,7 @@ object ReceiptFormatter {
             appendLine(formatLeftRight("Total:", "LKR 30.00", width))
             appendLine(dash)
             appendLine(centerText("Bluetooth printer ready.", width))
-            appendLine(centerText(POWERED_BY_FOOTER, width))
+            appendPoweredByFooter(width)
             appendLine()
             appendLine()
             appendLine()
@@ -270,6 +270,15 @@ object ReceiptFormatter {
                 if (ch == '\n' || ch == '\r' || ch.code in 0x20..0x7E) ch else '?'
             }
             .joinToString("")
+
+    private fun StringBuilder.appendPoweredByFooter(width: Int) {
+        if (POWERED_BY_FOOTER.length <= width) {
+            appendLine(centerText(POWERED_BY_FOOTER, width))
+        } else {
+            appendLine(centerText("Powered by Cosmo Solutions", width))
+            appendLine(centerText("0717266563", width))
+        }
+    }
 
     private fun cleanLine(text: String, maxLen: Int): String =
         sanitizeText(text).take(maxLen)

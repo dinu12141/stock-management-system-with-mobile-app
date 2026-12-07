@@ -94,7 +94,8 @@ object ReceiptBitmapRenderer {
 
             val isCompanyTitle = index == 0
             val isSubHeader = dividerCount == 0 && index > 0
-            val isPoweredBy = trimmed.startsWith("Powered by Cosmo Solutions", ignoreCase = true)
+            val isPoweredBy = trimmed.startsWith("Powered by Cosmo Solutions", ignoreCase = true) ||
+                trimmed == "0717266563"
             val isItemsSection = dividerCount in 2..3 && passedItemHeader
             if (trimmed.startsWith("Item") && trimmed.contains("Amount")) {
                 passedItemHeader = true

@@ -216,7 +216,9 @@ class OfflineDomainTests {
         assertTrue(receipt58.contains("ජෙලි 10"))
         assertTrue(receipt58.contains("මුරුක්කු 05"))
         assertTrue(receipt58.contains("ලොලිපොප් 50"))
+        assertTrue(receipt58.contains("0717266563"))
         assertTrue(receipt80.contains("ජෙලි 10"))
+        assertTrue(receipt80.contains("0717266563"))
         assertTrue(receipt80.contains("LKR 85.00"))
     }
 }
