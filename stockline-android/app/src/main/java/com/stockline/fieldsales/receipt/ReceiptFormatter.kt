@@ -38,8 +38,9 @@ object ReceiptFormatter {
                 appendLine(formatLeftRight("Invoice:", sale.receiptRef, width))
                 appendLine(formatLeftRight("Date:", formatTimestamp(sale.occurredAt), width))
             } else {
-                appendLine(cleanLine(sale.receiptRef, width))
-                appendLine(cleanLine("Date: ${formatTimestamp(sale.occurredAt)}", width))
+                appendLine(dash)
+                appendLine(formatLeftRight("Invoice:", sale.receiptRef, width))
+                appendLine(formatLeftRight("Date:", formatTimestamp(sale.occurredAt), width))
             }
             wrapPrefixed("Officer: ", officerName, width).forEach { appendLine(it) }
             wrapPrefixed("Shop: ", sale.shopName, width).forEach { appendLine(it) }

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import { hashPassword, matchesPassword, normalizeUsername, readPassword } from './credentials';
 import { DatabaseService } from './database.service';
 
@@ -31,17 +31,79 @@ function sessionDigest(authorization?: string): string {
 export class AccountsService {
   constructor(private readonly database: DatabaseService) {}
 
-  async signIn(input?: AccountInput) {
+  async signIn(input?: AccountInput, clientIp?: string) {
     const username = normalizeUsername(input?.username);
     const password = readPassword(input?.password);
-    if (!username || !password) throw new UnauthorizedException('Invalid login ID or password.');
+    const ip = (clientIp || 'unknown').trim().slice(0, 64);
+    const attemptKeys = [
+      username ? `user:${username}` : null,
+      `ip:${ip}:user:${username || 'blank'}`,
+    ].filter((k): k is string => Boolean(k));
+
+    // Check active lockout before verifying password
+    const { rows: locks } = await this.database.pool.query<{ lockedUntil: Date }>(
+      'SELECT locked_until AS "lockedUntil" FROM auth_login_attempts WHERE key = ANY($1) AND locked_until > now() ORDER BY locked_until DESC LIMIT 1',
+      [attemptKeys],
+    );
+    if (locks.length > 0) {
+      const remainingMin = Math.max(1, Math.ceil((locks[0].lockedUntil.getTime() - Date.now()) / 60000));
+      throw new HttpException(
+        `Too many failed login attempts. Try again in ${remainingMin} minute${remainingMin === 1 ? '' : 's'}.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    const recordFailure = async () => {
+      let locked = false;
+      for (const key of attemptKeys) {
+        const { rows: [row] } = await this.database.pool.query<{ attempts: number; lockedUntil: Date | null }>(
+          `INSERT INTO auth_login_attempts (key, attempts, window_started_at, locked_until)
+           VALUES ($1, 1, now(), NULL)
+           ON CONFLICT (key) DO UPDATE SET
+             attempts = CASE
+               WHEN auth_login_attempts.window_started_at < now() - interval '15 minutes' THEN 1
+               ELSE auth_login_attempts.attempts + 1
+             END,
+             window_started_at = CASE
+               WHEN auth_login_attempts.window_started_at < now() - interval '15 minutes' THEN now()
+               ELSE auth_login_attempts.window_started_at
+             END,
+             locked_until = CASE
+               WHEN (CASE WHEN auth_login_attempts.window_started_at < now() - interval '15 minutes' THEN 1 ELSE auth_login_attempts.attempts + 1 END) >= 5
+                 THEN now() + interval '15 minutes'
+               ELSE NULL
+             END
+           RETURNING attempts, locked_until AS "lockedUntil"`,
+          [key],
+        );
+        if (row?.lockedUntil && row.lockedUntil.getTime() > Date.now()) {
+          locked = true;
+        }
+      }
+      if (locked) {
+        throw new HttpException(
+          'Too many failed login attempts. Try again in 15 minutes.',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+    };
+
+    if (!username || !password) {
+      await recordFailure();
+      throw new UnauthorizedException('Invalid login ID or password.');
+    }
 
     const { rows: [record] } = await this.database.pool.query<Account & { passwordHash: string }>(
       'SELECT id, username, display_name AS "displayName", password_hash AS "passwordHash", role FROM accounts WHERE username = $1 AND disabled_at IS NULL',
       [username],
     );
     const passwordMatches = await matchesPassword(password, record?.passwordHash ?? undefined);
-    if (!record || !passwordMatches) throw new UnauthorizedException('Invalid login ID or password.');
+    if (!record || !passwordMatches) {
+      await recordFailure();
+      throw new UnauthorizedException('Invalid login ID or password.');
+    }
+
+    await this.database.pool.query('DELETE FROM auth_login_attempts WHERE key = ANY($1)', [attemptKeys]);
 
     const { id, displayName, role } = record;
     const token = randomBytes(32).toString('base64url');

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Header, Headers, HttpCode, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Header, Headers, HttpCode, Param, Patch, Post, Req } from '@nestjs/common';
 import { AccountsService } from './accounts.service';
 
 @Controller('auth')
@@ -8,8 +8,13 @@ export class AuthController {
   @Post('sign-in')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  signIn(@Body() body: { username?: unknown; password?: unknown }) {
-    return this.accounts.signIn(body);
+  signIn(
+    @Body() body: { username?: unknown; password?: unknown },
+    @Req() req: { headers?: Record<string, string | string[] | undefined>; ip?: string },
+  ) {
+    const forwarded = req?.headers?.['x-forwarded-for'];
+    const rawIp = Array.isArray(forwarded) ? forwarded[0] : forwarded?.split(',')[0];
+    return this.accounts.signIn(body, rawIp || req?.ip);
   }
 
   @Get('me')

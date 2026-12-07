@@ -166,8 +166,9 @@ enum class PaperWidth(
         fun guessForPrinterName(name: String): PaperWidth {
             val n = name.uppercase()
             return when {
+                listOf("58", "2INCH", "2\"", "MPT-II", "MTP-II", "MTP-2", "POS58", "POS-58", "XP-58", "ZJ-58", "RPP02", "PT-210", "PT210", "GOOJPRT").any { n.contains(it) } -> MM_58
                 listOf("110", "410", "ZQ5", "4INCH", "4\"", "R410", "SP40").any { n.contains(it) } -> MM_110
-                listOf("80", "P80", "T300", "T88", "R310", "Q200", "N160", "TM-T", "TM-P8", "TSP").any { n.contains(it) } -> MM_80
+                listOf("80MM", "-80", " 80", "P80", "T300", "T88", "R310", "Q200", "N160", "TM-T", "TM-P8", "TSP").any { n.contains(it) } -> MM_80
                 listOf("76", "U220", "SP7", "42COL").any { n.contains(it) } -> MM_76
                 else -> MM_58
             }

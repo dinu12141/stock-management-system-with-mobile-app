@@ -18,6 +18,15 @@ object ReceiptBitmapRenderer {
         else -> 832            // 110mm (104 bytes/row)
     }
 
+    private sealed interface RenderedRow {
+        val heightPx: Int
+        data class Blank(override val heightPx: Int) : RenderedRow
+        data class Divider(val doubleLine: Boolean, override val heightPx: Int) : RenderedRow
+        data class Centered(val text: String, val paint: Paint, override val heightPx: Int, val baseline: Float) : RenderedRow
+        data class LeftRight(val left: String, val right: String, val leftPaint: Paint, val rightPaint: Paint, override val heightPx: Int, val baseline: Float) : RenderedRow
+        data class SingleLeft(val text: String, val paint: Paint, override val heightPx: Int, val baseline: Float) : RenderedRow
+    }
+
     fun toRasterEscPosBytes(
         receiptText: String,
         columns: Int = 32,
@@ -27,84 +36,160 @@ object ReceiptBitmapRenderer {
         val widthPx = pixelWidthForColumns(columns)
         val rawLines = receiptText.trimEnd('\r', '\n').split("\n")
 
-        // Choose base monospace text size so `columns` ASCII characters fit comfortably within widthPx
         val horizontalMargin = 8f
         val usableWidth = widthPx - horizontalMargin * 2f
-        val monoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.BLACK
-            typeface = Typeface.MONOSPACE
-            textSize = 22f
+        val baseSize = when {
+            widthPx <= 384 -> 20f
+            widthPx <= 512 -> 21f
+            widthPx <= 576 -> 22f
+            else -> 24f
         }
-        val probe = "W".repeat(columns.coerceAtLeast(24))
-        val measuredProbe = monoPaint.measureText(probe).coerceAtLeast(1f)
-        val baseTextSize = (22f * (usableWidth / measuredProbe)).coerceIn(14f, 26f)
-        monoPaint.textSize = baseTextSize
 
-        val boldMonoPaint = Paint(monoPaint).apply {
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        }
-        val sinhalaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val regularPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
             typeface = Typeface.SANS_SERIF
-            textSize = (baseTextSize * 1.12f).coerceIn(16f, 28f)
+            textSize = baseSize
         }
-        val sinhalaBoldPaint = Paint(sinhalaPaint).apply {
+        val boldPaint = Paint(regularPaint).apply {
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
+        val headerPaint = Paint(regularPaint).apply {
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = baseSize + 2f
+        }
 
-        // Pre-layout lines (wrapping long Sinhala lines if needed so nothing clips)
-        data class DrawLine(val text: String, val paint: Paint, val heightPx: Int, val baselineOffset: Float)
-        val laidOut = mutableListOf<DrawLine>()
+        val rows = mutableListOf<RenderedRow>()
 
         for ((index, raw) in rawLines.withIndex()) {
             val line = raw.trimEnd('\r')
-            val isHeader = index == 0 || line.contains("COSMO STOCK")
-            val isEmphasis = isHeader ||
-                line.trimStart().startsWith("Total:") ||
-                line.trimStart().startsWith("Balance:") ||
-                line.trimStart().startsWith("Collected:") ||
-                line.trimStart().startsWith("Remaining:") ||
-                line.contains("COPY / REPRINT")
-            val hasUnicode = containsNonAscii(line)
+            val trimmed = line.trim()
 
-            if (line.isBlank()) {
-                val h = (baseTextSize * 0.7f).toInt().coerceAtLeast(10)
-                laidOut += DrawLine("", monoPaint, h, h * 0.8f)
+            if (trimmed.isEmpty()) {
+                rows += RenderedRow.Blank((baseSize * 0.55f).toInt().coerceAtLeast(10))
                 continue
             }
 
-            if (!hasUnicode) {
-                val p = if (isEmphasis) boldMonoPaint else monoPaint
-                val fm = p.fontMetrics
-                val h = ceil(fm.descent - fm.ascent + 6f).toInt()
-                laidOut += DrawLine(line, p, h, -fm.ascent + 2f)
-            } else {
-                val p = if (isEmphasis) sinhalaBoldPaint else sinhalaPaint
-                // Break line by pixel width if it exceeds usableWidth
-                val chunks = breakByWidth(line.trim(), p, usableWidth)
+            if (trimmed.length >= 8 && trimmed.all { it == '=' || it == '-' }) {
+                val isDouble = trimmed.all { it == '=' }
+                rows += RenderedRow.Divider(doubleLine = isDouble, heightPx = if (isDouble) 12 else 10)
+                continue
+            }
+
+            val isHeader = index == 0 || trimmed.contains("COSMO STOCK")
+            val isEmphasis = isHeader ||
+                trimmed.startsWith("Total:") ||
+                trimmed.startsWith("Balance:") ||
+                trimmed.startsWith("Collected:") ||
+                trimmed.startsWith("Remaining:") ||
+                trimmed.contains("COPY / REPRINT")
+
+            // Check if line has a left-right column split (at least 2 consecutive spaces inside trimmed text)
+            val gapMatch = Regex("^(.*?)\\s{2,}(\\S.*)$").find(trimmed)
+            if (gapMatch != null) {
+                val leftText = gapMatch.groupValues[1].trim()
+                val rightText = gapMatch.groupValues[2].trim()
+                val lp = fitPaintForWidth(
+                    if (isEmphasis) boldPaint else regularPaint,
+                    leftText,
+                    usableWidth * 0.58f,
+                )
+                val rp = fitPaintForWidth(
+                    if (isEmphasis) boldPaint else regularPaint,
+                    rightText,
+                    usableWidth - lp.measureText(leftText) - 12f,
+                )
+                val fm = if (lp.textSize >= rp.textSize) lp.fontMetrics else rp.fontMetrics
+                val h = ceil(fm.descent - fm.ascent + 7f).toInt()
+                rows += RenderedRow.LeftRight(leftText, rightText, lp, rp, h, -fm.ascent + 2f)
+                continue
+            }
+
+            // Centered lines: leading 2+ spaces in raw line, or header/thank-you lines
+            val isCentered = line.startsWith("  ") && !trimmed.startsWith("x ") &&
+                !trimmed.contains("LKR ") || isHeader || trimmed.startsWith("Thank you") ||
+                trimmed.startsWith("FIELD SALES") || trimmed.startsWith("Bluetooth printer ready") ||
+                trimmed.startsWith("PRINTER ALIGNMENT")
+
+            if (isCentered) {
+                val p = fitPaintForWidth(
+                    if (isHeader) headerPaint else if (isEmphasis) boldPaint else regularPaint,
+                    trimmed,
+                    usableWidth,
+                )
                 val fm = p.fontMetrics
                 val h = ceil(fm.descent - fm.ascent + 7f).toInt()
-                for (chunk in chunks) {
-                    laidOut += DrawLine(chunk, p, h, -fm.ascent + 2f)
-                }
+                rows += RenderedRow.Centered(trimmed, p, h, -fm.ascent + 2f)
+                continue
+            }
+
+            // Standard left-aligned or Sinhala wrapped text
+            val p = if (isEmphasis) boldPaint else regularPaint
+            val chunks = breakByWidth(trimmed, p, usableWidth)
+            val fm = p.fontMetrics
+            val h = ceil(fm.descent - fm.ascent + 7f).toInt()
+            for (chunk in chunks) {
+                rows += RenderedRow.SingleLeft(chunk, p, h, -fm.ascent + 2f)
             }
         }
 
-        val totalHeight = (laidOut.sumOf { it.heightPx } + 16).coerceAtLeast(32)
+        val totalHeight = (rows.sumOf { it.heightPx } + 16).coerceAtLeast(32)
         val bitmap = Bitmap.createBitmap(widthPx, totalHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.WHITE)
 
+        val linePaint = Paint().apply {
+            color = Color.BLACK
+            strokeWidth = 2f
+        }
+
         var y = 8f
-        for (dl in laidOut) {
-            if (dl.text.isNotEmpty()) {
-                canvas.drawText(dl.text, horizontalMargin, y + dl.baselineOffset, dl.paint)
+        for (row in rows) {
+            when (row) {
+                is RenderedRow.Blank -> Unit
+                is RenderedRow.Divider -> {
+                    val midY = y + row.heightPx / 2f
+                    if (row.doubleLine) {
+                        linePaint.strokeWidth = 2f
+                        canvas.drawLine(horizontalMargin, midY - 2f, widthPx - horizontalMargin, midY - 2f, linePaint)
+                        canvas.drawLine(horizontalMargin, midY + 2f, widthPx - horizontalMargin, midY + 2f, linePaint)
+                    } else {
+                        linePaint.strokeWidth = 1.5f
+                        var dx = horizontalMargin
+                        while (dx < widthPx - horizontalMargin) {
+                            val endX = minOf(dx + 6f, widthPx - horizontalMargin)
+                            canvas.drawLine(dx, midY, endX, midY, linePaint)
+                            dx += 10f
+                        }
+                    }
+                }
+                is RenderedRow.Centered -> {
+                    val cp = Paint(row.paint).apply { textAlign = Paint.Align.CENTER }
+                    canvas.drawText(row.text, widthPx / 2f, y + row.baseline, cp)
+                }
+                is RenderedRow.LeftRight -> {
+                    val lp = Paint(row.leftPaint).apply { textAlign = Paint.Align.LEFT }
+                    val rp = Paint(row.rightPaint).apply { textAlign = Paint.Align.RIGHT }
+                    canvas.drawText(row.left, horizontalMargin, y + row.baseline, lp)
+                    canvas.drawText(row.right, widthPx - horizontalMargin, y + row.baseline, rp)
+                }
+                is RenderedRow.SingleLeft -> {
+                    canvas.drawText(row.text, horizontalMargin, y + row.baseline, row.paint)
+                }
             }
-            y += dl.heightPx
+            y += row.heightPx
         }
 
         return encodeBitmapToEscPos(bitmap, autoCut = autoCut, extraFeedLines = extraFeedLines).also {
             bitmap.recycle()
+        }
+    }
+
+    private fun fitPaintForWidth(base: Paint, text: String, maxWidth: Float): Paint {
+        val measured = base.measureText(text)
+        if (measured <= maxWidth || measured <= 0f) return base
+        val ratio = (maxWidth / measured).coerceIn(0.62f, 1f)
+        return Paint(base).apply {
+            textSize = (base.textSize * ratio).coerceAtLeast(13f)
         }
     }
 
