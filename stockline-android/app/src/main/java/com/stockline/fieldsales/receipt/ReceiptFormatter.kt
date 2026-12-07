@@ -272,12 +272,8 @@ object ReceiptFormatter {
             .joinToString("")
 
     private fun StringBuilder.appendPoweredByFooter(width: Int) {
-        if (POWERED_BY_FOOTER.length <= width) {
-            appendLine(centerText(POWERED_BY_FOOTER, width))
-        } else {
-            appendLine(centerText("Powered by Cosmo Solutions", width))
-            appendLine(centerText("0717266563", width))
-        }
+        appendLine(centerText("Powered by Cosmo Solutions", width))
+        appendLine(centerText("0717266563", width))
     }
 
     private fun cleanLine(text: String, maxLen: Int): String =

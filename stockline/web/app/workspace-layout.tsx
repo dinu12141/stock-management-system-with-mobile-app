@@ -14,9 +14,10 @@ const navigation = [
   { label: "Sales officers", icon: "♧", href: "/officers", section: "officers" },
   { label: "Returns", icon: "↶", href: "/returns", section: "returns" },
   { label: "Reports", icon: "▥", href: "/reports", section: "reports" },
+  { label: "Invoice settings", icon: "⚙", href: "/settings", section: "settings" },
 ];
 
-export async function WorkspaceLayout({ children, current }: { children: ReactNode; current: "overview" | "officers" | "transfers" | "catalog" | "customers" | "sales" | "returns" | "reports" }) {
+export async function WorkspaceLayout({ children, current }: { children: ReactNode; current: "overview" | "officers" | "transfers" | "catalog" | "customers" | "sales" | "returns" | "reports" | "settings" }) {
   const { account } = await requireAdminSession();
   const initials = account.displayName.split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
   return (

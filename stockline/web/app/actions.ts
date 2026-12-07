@@ -394,6 +394,7 @@ export async function updateCompanySettingsAction(input: {
       body: input,
     });
     revalidatePath("/sales");
+    revalidatePath("/settings");
     return { error: "" };
   } catch (error) {
     return errorState(error);
