@@ -147,14 +147,15 @@ fun NewSaleScreen(
         val list = if (q.isEmpty()) customers
         else {
             val digits = q.filter(Char::isDigit)
+            val codeQ = q.removePrefix("#")
             val exactCodeMatch = customers.firstOrNull {
-                it.customerCode.isNotBlank() && it.customerCode.trim().equals(q, ignoreCase = true)
+                it.customerCode.isNotBlank() && it.customerCode.trim().equals(codeQ, ignoreCase = true)
             }
             if (exactCodeMatch != null) {
                 listOf(exactCodeMatch)
             } else {
                 customers.filter {
-                    it.customerCode.lowercase().contains(q) ||
+                    it.customerCode.lowercase().contains(codeQ) ||
                         it.shopName.lowercase().contains(q) ||
                         it.ownerName.lowercase().contains(q) ||
                         it.area.lowercase().contains(q) ||
@@ -320,7 +321,11 @@ fun NewSaleScreen(
                                 Column(Modifier.weight(1f)) {
                                     Text("1. Customer", style = MaterialTheme.typography.labelSmall, color = StocklineColors.MutedText)
                                     Text(
-                                        text = activeCustomer?.shopName ?: "Select a customer shop",
+                                        text = when {
+                                            activeCustomer == null -> "Select a customer shop"
+                                            activeCustomer.customerCode.isNotBlank() -> "#${activeCustomer.customerCode} · ${activeCustomer.shopName}"
+                                            else -> activeCustomer.shopName
+                                        },
                                         fontWeight = FontWeight.Bold,
                                         color = StocklineColors.ForestGreen,
                                         maxLines = 1,
@@ -361,7 +366,7 @@ fun NewSaleScreen(
                                 value = customerSearch,
                                 onValueChange = { next ->
                                     customerSearch = next
-                                    val trimmed = next.trim()
+                                    val trimmed = next.trim().removePrefix("#")
                                     if (trimmed.isNotEmpty()) {
                                         val exact = customers.firstOrNull {
                                             it.customerCode.isNotBlank() && it.customerCode.trim().equals(trimmed, ignoreCase = true)

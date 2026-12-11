@@ -224,9 +224,6 @@ fun StocklineApp() {
             val savedRoute = loaded[8] as String?
             availableRoutes = routesLoaded
             activeRoute = savedRoute
-            if (savedRoute == null && routesLoaded.isNotEmpty()) {
-                showRoutePickerDialog = true
-            }
         } else {
             stock = emptyList()
             customers = emptyList()
@@ -326,6 +323,39 @@ fun StocklineApp() {
             database = database,
             onSignedIn = { reloadLocal() },
             onOpenPrinterTest = { printerTestOpen = true },
+        )
+        return
+    }
+
+    val routeOptions = remember(availableRoutes, currentSession.route) {
+        (availableRoutes + listOf(currentSession.route))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+    }
+
+    if (activeRoute == null) {
+        RouteSelectionScreen(
+            officerName = currentSession.displayName,
+            routes = routeOptions,
+            isSyncing = syncState.isSyncing,
+            onRefreshRoutes = { scope.launch { SyncCoordinator.syncNow(context) } },
+            onSelectRoute = { chosen ->
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        database.setActiveRoute(chosen)
+                    }
+                    reloadLocal()
+                }
+            },
+            onSignOut = {
+                if (syncSummary.totalPending > 0 || syncSummary.needsReviewCount > 0) {
+                    showSignOutConfirmDialog = true
+                } else {
+                    performSignOut()
+                }
+            },
         )
         return
     }
@@ -501,8 +531,19 @@ fun StocklineApp() {
         val tabStateHolder = rememberSaveableStateHolder()
         val routeFilteredCustomers = remember(customers, activeRoute) {
             val route = activeRoute?.trim().orEmpty()
-            if (route.isBlank()) customers
-            else customers.filter { it.area.trim().equals(route, ignoreCase = true) }
+            if (route.isBlank()) {
+                customers
+            } else {
+                val tokens = route
+                    .split(Regex("[-/,\\s]+"))
+                    .map { it.trim() }
+                    .filter { it.length >= 4 }
+                customers.filter { customer ->
+                    val area = customer.area.trim()
+                    area.equals(route, ignoreCase = true) ||
+                        tokens.any { token -> area.contains(token, ignoreCase = true) }
+                }
+            }
         }
         Box(
             modifier = Modifier
@@ -1076,15 +1117,6 @@ fun StocklineApp() {
     }
 
     if (showRoutePickerDialog) {
-        val routeOptions = remember(availableRoutes, customers, currentSession.route) {
-            (availableRoutes +
-                listOf(currentSession.route) +
-                customers.map { it.area })
-                .map { it.trim() }
-                .filter { it.isNotBlank() }
-                .distinct()
-                .sorted()
-        }
         var picked by remember(activeRoute) { mutableStateOf(activeRoute.orEmpty()) }
         AlertDialog(
             onDismissRequest = {

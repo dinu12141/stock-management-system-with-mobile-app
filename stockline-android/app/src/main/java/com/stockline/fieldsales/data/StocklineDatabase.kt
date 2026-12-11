@@ -444,6 +444,7 @@ class StocklineDatabase private constructor(context: Context) :
             mergeServerInvoicesInDb(db, payload.officerId, payload.recentInvoices)
             saveCompanyProfileInDb(db, payload.company)
             saveRoutesInDb(db, payload.routes)
+            db.delete("active_state", "key = ?", arrayOf(KEY_ACTIVE_ROUTE))
         }
     }
 
@@ -475,6 +476,7 @@ class StocklineDatabase private constructor(context: Context) :
             }
             db.update("officer_sessions", values, "officer_id = ?", arrayOf(officerId))
             db.delete("active_state", "key = ?", arrayOf(KEY_CURRENT_OFFICER_ID))
+            db.delete("active_state", "key = ?", arrayOf(KEY_ACTIVE_ROUTE))
         }
     }
 
@@ -1042,10 +1044,15 @@ class StocklineDatabase private constructor(context: Context) :
             if (localStatus != null && localStatus != SyncStatus.SYNCED.name) {
                 continue
             }
+            val existingCode = queryString(
+                db,
+                "SELECT customer_code FROM customers WHERE id = ?",
+                arrayOf(customer.id),
+            )
             val values = ContentValues().apply {
                 put("id", customer.id)
                 put("officer_id", officerId)
-                put("customer_code", customer.customerCode)
+                put("customer_code", customer.customerCode.ifBlank { existingCode.orEmpty() })
                 put("shop_name", customer.shopName)
                 put("owner_name", customer.ownerName)
                 put("area", customer.area)

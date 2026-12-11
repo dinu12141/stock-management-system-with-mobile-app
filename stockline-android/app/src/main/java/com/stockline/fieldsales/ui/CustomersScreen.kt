@@ -95,21 +95,39 @@ fun CustomersScreen(
 
     val filtered = remember(customers, query, statusFilter) {
         val q = query.trim().lowercase()
+        val codeQ = q.removePrefix("#")
         val digits = q.filter(Char::isDigit)
-        customers.filter { customer ->
-            val statusOk = when (statusFilter) {
-                CustomerSyncFilter.ALL -> true
-                CustomerSyncFilter.SYNCED -> customer.syncStatus == SyncStatus.SYNCED
-                CustomerSyncFilter.PENDING -> customer.syncStatus == SyncStatus.PENDING
-                CustomerSyncFilter.NEEDS_REVIEW -> customer.syncStatus == SyncStatus.NEEDS_REVIEW
+        val exactCodeMatches = if (codeQ.isNotEmpty()) {
+            customers.filter {
+                val statusOk = when (statusFilter) {
+                    CustomerSyncFilter.ALL -> true
+                    CustomerSyncFilter.SYNCED -> it.syncStatus == SyncStatus.SYNCED
+                    CustomerSyncFilter.PENDING -> it.syncStatus == SyncStatus.PENDING
+                    CustomerSyncFilter.NEEDS_REVIEW -> it.syncStatus == SyncStatus.NEEDS_REVIEW
+                }
+                statusOk && it.customerCode.isNotBlank() && it.customerCode.trim().equals(codeQ, ignoreCase = true)
             }
-            val queryOk = q.isEmpty() ||
-                customer.customerCode.lowercase().contains(q) ||
-                customer.shopName.lowercase().contains(q) ||
-                customer.ownerName.lowercase().contains(q) ||
-                customer.area.lowercase().contains(q) ||
-                (digits.isNotEmpty() && customer.phone.filter(Char::isDigit).contains(digits))
-            statusOk && queryOk
+        } else {
+            emptyList()
+        }
+        if (exactCodeMatches.isNotEmpty()) {
+            exactCodeMatches
+        } else {
+            customers.filter { customer ->
+                val statusOk = when (statusFilter) {
+                    CustomerSyncFilter.ALL -> true
+                    CustomerSyncFilter.SYNCED -> customer.syncStatus == SyncStatus.SYNCED
+                    CustomerSyncFilter.PENDING -> customer.syncStatus == SyncStatus.PENDING
+                    CustomerSyncFilter.NEEDS_REVIEW -> customer.syncStatus == SyncStatus.NEEDS_REVIEW
+                }
+                val queryOk = q.isEmpty() ||
+                    customer.customerCode.lowercase().contains(codeQ) ||
+                    customer.shopName.lowercase().contains(q) ||
+                    customer.ownerName.lowercase().contains(q) ||
+                    customer.area.lowercase().contains(q) ||
+                    (digits.isNotEmpty() && customer.phone.filter(Char::isDigit).contains(digits))
+                statusOk && queryOk
+            }
         }
     }
 
@@ -589,7 +607,7 @@ fun RegisterCustomerDialog(
         confirmButton = {
             Button(
                 enabled = valid,
-                onClick = { onConfirm(shopName, ownerName, area, phone, customerCode.trim()) },
+                onClick = { onConfirm(shopName, ownerName, area.ifBlank { defaultArea }, phone, customerCode.trim()) },
             ) {
                 Text("Save offline & sync")
             }
