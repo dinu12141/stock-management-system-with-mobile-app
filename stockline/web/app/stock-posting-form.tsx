@@ -11,9 +11,10 @@ type Row = { id: number; sku: string; quantity: string; unit: string };
 const emptyRow = (id: number): Row => ({ id, sku: "", quantity: "", unit: "carton" });
 const pieces = (quantity: number) => `${quantity.toLocaleString("en-LK")} pcs`;
 
-export function StockPostingForm({ id, products: initialProducts, destinations, units: initialUnits, categories: initialCategories = [], transfer = false }: {
+export function StockPostingForm({ id, products: initialProducts, officerStocks, destinations, units: initialUnits, categories: initialCategories = [], transfer = false }: {
   id: string;
   products: StockProduct[];
+  officerStocks?: Record<string, StockProduct[]>;
   destinations: StockDestination[];
   units?: StockUnit[];
   categories?: string[];
@@ -28,6 +29,7 @@ export function StockPostingForm({ id, products: initialProducts, destinations, 
   const [rows, setRows] = useState([emptyRow(1)]);
   const [nextRow, setNextRow] = useState(2);
   const [destination, setDestination] = useState(transfer ? "" : "warehouse");
+  const [transferMode, setTransferMode] = useState<"transfer" | "return_to_warehouse">("transfer");
   const [reason, setReason] = useState("opening");
   const [note, setNote] = useState("");
 
@@ -45,9 +47,14 @@ export function StockPostingForm({ id, products: initialProducts, destinations, 
   const [quickError, setQuickError] = useState("");
   const [quickBusy, startQuickTransition] = useTransition();
 
+  const isReturnToWarehouse = transfer && transferMode === "return_to_warehouse";
+  const activeProducts = isReturnToWarehouse
+    ? (destination ? (officerStocks?.[destination] ?? []) : [])
+    : products;
+
   const selected = destinations.find((option) => option.id === destination);
   const review = rows.map((row) => {
-    const product = products.find(({ sku }) => sku === row.sku);
+    const product = activeProducts.find(({ sku }) => sku === row.sku);
     const quantity = Number(row.quantity);
     const units = quantity * (row.unit === "piece" ? 1 : product?.packSize ?? 0);
     return { row, product, units, valid: product && Number.isInteger(units) && units > 0 &&
@@ -65,23 +72,56 @@ export function StockPostingForm({ id, products: initialProducts, destinations, 
   return (
     <form action={action} className="transfer-form">
       <input type="hidden" name="id" value={id} />
-      <input type="hidden" name="kind" value={transfer ? "transfer" : reason} />
+      <input type="hidden" name="kind" value={transfer ? transferMode : reason} />
       <input type="hidden" name="destination" value={destination === "warehouse" ? "" : destination} />
       <fieldset className="stock-posting-fields" disabled={pending}>
         <div className="transfer-header">
           <section className="card">
-            <h2>{transfer ? "New transfer" : "Stock entry"}</h2>
-            <p className="hint">{transfer ? "Select the destination, then review the quantities." : "Every posting records the user, time, reason and quantity."}</p>
+            <h2>{transfer ? (isReturnToWarehouse ? "Return stock to warehouse" : "New transfer") : "Stock entry"}</h2>
+            <p className="hint">{transfer ? (isReturnToWarehouse ? "Move unsold stock from a sales officer’s mobile app back into Main Warehouse." : "Select the destination, then review the quantities.") : "Every posting records the user, time, reason and quantity."}</p>
+            {transfer && (
+              <div className="inline-control-row" style={{ marginTop: "0.75rem", marginBottom: "0.25rem" }}>
+                <button
+                  type="button"
+                  className={transferMode === "transfer" ? "primary btn-compact" : "secondary btn-compact"}
+                  onClick={() => {
+                    setTransferMode("transfer");
+                    setRows([emptyRow(1)]);
+                    setNextRow(2);
+                  }}
+                >
+                  Main Warehouse → Sales Officer
+                </button>
+                <button
+                  type="button"
+                  className={transferMode === "return_to_warehouse" ? "primary btn-compact" : "secondary btn-compact"}
+                  onClick={() => {
+                    setTransferMode("return_to_warehouse");
+                    setRows([emptyRow(1)]);
+                    setNextRow(2);
+                  }}
+                >
+                  Sales Officer → Main Warehouse
+                </button>
+              </div>
+            )}
             <div className="form-grid">
-              {transfer && <label>Source<input readOnly value="Main Warehouse" /></label>}
-              <label>{transfer ? "Sales officer / van" : "Stock location"}
-                <select value={destination} required onChange={(event) => setDestination(event.target.value)}>
-                  {transfer ? <option value="">Choose an officer and van</option> : <option value="warehouse">Main Warehouse</option>}
+              {transfer && !isReturnToWarehouse && <label>Source<input readOnly value="Main Warehouse" /></label>}
+              <label>{transfer ? (isReturnToWarehouse ? "From sales officer" : "Sales officer") : "Stock location"}
+                <select value={destination} required onChange={(event) => {
+                  setDestination(event.target.value);
+                  if (isReturnToWarehouse) {
+                    setRows([emptyRow(1)]);
+                    setNextRow(2);
+                  }
+                }}>
+                  {transfer ? <option value="">Choose a sales officer</option> : <option value="warehouse">Main Warehouse</option>}
                   {destinations.map((option) => <option value={option.id} key={option.id}>
                     {option.detail ? `${option.name} · ${option.detail}` : option.name}
                   </option>)}
                 </select>
               </label>
+              {isReturnToWarehouse && <label>Destination<input readOnly value="Main Warehouse" /></label>}
               {!transfer && <label>Reason
                 <select value={reason} onChange={(event) => setReason(event.target.value)}>
                   <option value="opening">Opening balance</option><option value="addition">Direct stock addition</option>
@@ -92,27 +132,27 @@ export function StockPostingForm({ id, products: initialProducts, destinations, 
           </section>
           <section className="card">
             <h2>{transfer ? "Transfer summary" : "Posting summary"}</h2>
-            <p className="hint">{transfer ? "Posted stock appears in the officer’s My stock." : "Check the location and base units before posting."}</p>
+            <p className="hint">{transfer ? (isReturnToWarehouse ? "Returned stock is removed from the officer’s app on next sync." : "Posted stock appears in the officer’s My stock.") : "Check the location and base units before posting."}</p>
             <dl className="transfer-summary">
-              {transfer && <div><dt>From</dt><dd>Main Warehouse</dd></div>}
-              <div><dt>{transfer ? "To" : "Destination"}</dt><dd>{selected?.detail ?? selected?.name ?? (transfer ? "Choose a van" : "Main Warehouse")}</dd></div>
+              {transfer && <div><dt>From</dt><dd>{isReturnToWarehouse ? (selected?.name ?? "Choose an officer") : "Main Warehouse"}</dd></div>}
+              <div><dt>{transfer ? "To" : "Destination"}</dt><dd>{isReturnToWarehouse ? "Main Warehouse" : (selected?.detail ?? selected?.name ?? (transfer ? "Choose an officer" : "Main Warehouse"))}</dd></div>
               {!transfer && <div><dt>Items</dt><dd>{skuCount} SKUs</dd></div>}
               <div><dt>{transfer ? "Total quantity" : "Quantity to add"}</dt><dd>{pieces(total)}</dd></div>
             </dl>
           </section>
         </div>
         <section className="card transfer-items">
-          <h2>{transfer ? "Transfer items" : "Stock items"}</h2>
+          <h2>{transfer ? (isReturnToWarehouse ? "Officer items to return" : "Transfer items") : "Stock items"}</h2>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Product</th><th>{transfer ? "Available at source" : "SKU"}</th><th>Quantity</th><th>{transfer ? "Pack size" : "Unit"}</th><th>{transfer ? "Move qty" : "Base units"}</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <thead><tr><th>Product</th><th>{transfer ? (isReturnToWarehouse ? "Available with officer" : "Available at source") : "SKU"}</th><th>Quantity</th><th>{transfer ? "Pack size" : "Unit"}</th><th>{transfer ? "Move qty" : "Base units"}</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>{review.map(({ row, product, units }, index) => (
                 <tr key={row.id}>
                   <td>
                     <div className="inline-control-row">
                       <select name="sku" aria-label={`Product ${index + 1}`} required value={row.sku} onChange={(event) => updateRow(row.id, { sku: event.target.value })}>
                         <option value="">Choose a product</option>
-                        {products.map((option) => <option key={option.sku} value={option.sku} disabled={rows.some((other) => other.id !== row.id && other.sku === option.sku)}>{option.name} · {option.sku}</option>)}
+                        {activeProducts.map((option) => <option key={option.sku} value={option.sku} disabled={rows.some((other) => other.id !== row.id && other.sku === option.sku)}>{option.name} · {option.sku}</option>)}
                       </select>
                       {!transfer && (
                         <button
@@ -310,14 +350,14 @@ export function StockPostingForm({ id, products: initialProducts, destinations, 
         )}
         {quickError && <p className="form-message error" role="alert">{quickError}</p>}
         {state.error && <p className="form-message error" role="alert">{state.error}</p>}
-        {!products.length && <p className="hint">No catalog products are available.</p>}
-        {transfer && !destinations.length && <p className="hint">Assign a van to a sales officer before posting a transfer.</p>}
+        {!activeProducts.length && <p className="hint">{isReturnToWarehouse ? (destination ? "This officer has no field stock available to return." : "Select a sales officer to see their available stock.") : "No catalog products are available."}</p>}
+        {transfer && !destinations.length && <p className="hint">Create a sales officer before posting a transfer.</p>}
         <div className="stock-posting-controls">
-          <button className="secondary" type="button" disabled={rows.length >= 50 || rows.length >= products.length} onClick={() => {
+          <button className="secondary" type="button" disabled={rows.length >= 50 || rows.length >= activeProducts.length} onClick={() => {
             setRows([...rows, emptyRow(nextRow)]);
             setNextRow(nextRow + 1);
           }}>＋ Add item</button>
-          <button className="primary" type="submit" disabled={pending || !valid}>{pending ? "Posting…" : transfer ? "Post transfer" : "Post stock"}</button>
+          <button className="primary" type="submit" disabled={pending || !valid}>{pending ? "Posting…" : isReturnToWarehouse ? "Return to Main Warehouse" : transfer ? "Post transfer" : "Post stock"}</button>
         </div>
       </fieldset>
     </form>

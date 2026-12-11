@@ -256,7 +256,7 @@ export class StockController {
     const body = input as { id?: unknown; kind?: unknown; note?: unknown; destination?: unknown; lines?: unknown } | null;
     const { id, kind, note, destination, lines } = body ?? {};
     if (typeof id !== 'string' || !uuid.test(id) ||
-        (kind !== 'opening' && kind !== 'addition' && kind !== 'transfer') ||
+        (kind !== 'opening' && kind !== 'addition' && kind !== 'transfer' && kind !== 'return_to_warehouse') ||
         typeof destination !== 'string' || destination.length > 100 || destination.includes('\0') ||
         typeof note !== 'string' || note.length > 250 || note.includes('\0') ||
         !Array.isArray(lines) || !lines.length || lines.length > 50) {
@@ -288,11 +288,11 @@ export class StockController {
 
       let location: string | null = null;
       let officer: string | null = null;
-      if (kind === 'transfer') {
-        if (!uuid.test(destination)) throw new BadRequestException('Choose a sales officer with an assigned van.');
+      if (kind === 'transfer' || kind === 'return_to_warehouse') {
+        if (!uuid.test(destination)) throw new BadRequestException('Choose a sales officer.');
         const result = await client.query(`SELECT stock_location_id FROM accounts
           WHERE id = $1 AND role = 'officer' AND disabled_at IS NULL AND stock_location_id IS NOT NULL FOR UPDATE`, [destination]);
-        if (!result.rowCount) throw new BadRequestException('Choose a sales officer with an assigned van.');
+        if (!result.rowCount) throw new BadRequestException('Choose a sales officer with an assigned stock location.');
         location = result.rows[0].stock_location_id;
         officer = destination;
       } else if (destination) {
@@ -309,22 +309,35 @@ export class StockController {
         if (!product) throw new BadRequestException('A selected product no longer exists.');
         const units = item.quantity * (item.unit === 'piece' ? 1 : product.pack_size);
         if (units > maxUnits) throw new BadRequestException('The number of pieces exceeds the supported quantity.');
-        if (kind === 'transfer') {
-          const result = await client.query(
-            'UPDATE warehouse_products SET available = available - $2 WHERE sku = $1 AND available >= $2', [item.sku, units],
+        if (kind === 'return_to_warehouse') {
+          const deducted = await client.query(
+            'UPDATE field_stock_balances SET available = available - $3 WHERE location_id = $1 AND sku = $2 AND available >= $3',
+            [location, item.sku, units],
           );
-          if (!result.rowCount) throw new ConflictException(`Insufficient warehouse stock for ${item.sku}.`);
-        }
-        if (location) {
-          await client.query(`INSERT INTO field_stock_balances (location_id, sku, available) VALUES ($1, $2, $3)
-            ON CONFLICT (location_id, sku) DO UPDATE SET available = field_stock_balances.available + EXCLUDED.available`,
-          [location, item.sku, units]);
-        } else {
-          const result = await client.query(
+          if (!deducted.rowCount) throw new ConflictException(`Insufficient officer stock for ${item.sku}.`);
+          const restored = await client.query(
             'UPDATE warehouse_products SET available = available + $2 WHERE sku = $1 AND available <= $3',
             [item.sku, units, maxUnits - units],
           );
-          if (!result.rowCount) throw new ConflictException(`Warehouse stock limit reached for ${item.sku}.`);
+          if (!restored.rowCount) throw new ConflictException(`Warehouse stock limit reached for ${item.sku}.`);
+        } else {
+          if (kind === 'transfer') {
+            const result = await client.query(
+              'UPDATE warehouse_products SET available = available - $2 WHERE sku = $1 AND available >= $2', [item.sku, units],
+            );
+            if (!result.rowCount) throw new ConflictException(`Insufficient warehouse stock for ${item.sku}.`);
+          }
+          if (location) {
+            await client.query(`INSERT INTO field_stock_balances (location_id, sku, available) VALUES ($1, $2, $3)
+              ON CONFLICT (location_id, sku) DO UPDATE SET available = field_stock_balances.available + EXCLUDED.available`,
+            [location, item.sku, units]);
+          } else {
+            const result = await client.query(
+              'UPDATE warehouse_products SET available = available + $2 WHERE sku = $1 AND available <= $3',
+              [item.sku, units, maxUnits - units],
+            );
+            if (!result.rowCount) throw new ConflictException(`Warehouse stock limit reached for ${item.sku}.`);
+          }
         }
         await client.query('INSERT INTO stock_posting_lines VALUES ($1, $2, $3)', [id, item.sku, units]);
       }
@@ -342,22 +355,49 @@ export class StockController {
   @Header('Cache-Control', 'no-store')
   async transfers(@Headers('authorization') authorization?: string) {
     await this.requireRole('admin', authorization);
-    const [products, latest] = await Promise.all([
+    const [products, latest, officerStockRows] = await Promise.all([
       this.database.pool.query('SELECT sku, name, pack_size AS "packSize", COALESCE(unit_name, \'Carton\') AS "unitName", available FROM warehouse_products ORDER BY name'),
       this.database.pool.query(`
         SELECT * FROM (
           SELECT t.id, a.display_name AS officer, NULL::text AS location, p.name AS product,
-            t.quantity::float8 AS quantity, t.posted_at AS "postedAt"
+            'transfer'::text AS kind, t.quantity::float8 AS quantity, t.posted_at AS "postedAt"
           FROM stock_transfers t JOIN accounts a ON a.id = t.officer_id JOIN warehouse_products p ON p.sku = t.sku
           UNION ALL
-          SELECT s.id, a.display_name, l.name, NULL::text, sum(i.units)::float8, s.posted_at
+          SELECT s.id, a.display_name, l.name, NULL::text, s.kind, sum(i.units)::float8, s.posted_at
           FROM stock_postings s JOIN stock_posting_lines i ON i.posting_id = s.id
           JOIN accounts a ON a.id = s.officer_id JOIN field_stock_locations l ON l.id = s.location_id
-          WHERE s.kind = 'transfer' GROUP BY s.id, a.display_name, l.name
+          WHERE s.kind IN ('transfer', 'return_to_warehouse') GROUP BY s.id, a.display_name, l.name, s.kind
         ) transfers ORDER BY "postedAt" DESC, id DESC LIMIT 1
       `),
+      this.database.pool.query<{
+        officerId: string;
+        sku: string;
+        name: string;
+        packSize: number;
+        unitName: string;
+        available: number;
+      }>(`
+        SELECT a.id AS "officerId", p.sku, p.name, p.pack_size AS "packSize",
+               COALESCE(p.unit_name, 'Carton') AS "unitName", b.available::integer AS available
+        FROM field_stock_balances b
+        JOIN accounts a ON a.stock_location_id = b.location_id
+        JOIN warehouse_products p ON p.sku = b.sku
+        WHERE a.role = 'officer' AND a.disabled_at IS NULL AND b.available > 0
+        ORDER BY p.name
+      `),
     ]);
-    return { products: products.rows, latest: latest.rows[0] ?? null };
+    const officerStocks: Record<string, { sku: string; name: string; packSize: number; unitName: string; available: number }[]> = {};
+    for (const row of officerStockRows.rows) {
+      if (!officerStocks[row.officerId]) officerStocks[row.officerId] = [];
+      officerStocks[row.officerId].push({
+        sku: row.sku,
+        name: row.name,
+        packSize: row.packSize,
+        unitName: row.unitName,
+        available: row.available,
+      });
+    }
+    return { products: products.rows, latest: latest.rows[0] ?? null, officerStocks };
   }
 
   @Post('transfers')
