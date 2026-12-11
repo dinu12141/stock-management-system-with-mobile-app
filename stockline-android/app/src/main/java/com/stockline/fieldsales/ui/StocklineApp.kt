@@ -534,15 +534,8 @@ fun StocklineApp() {
             if (route.isBlank()) {
                 customers
             } else {
-                val tokens = route
-                    .split(Regex("[-/,\\s]+"))
-                    .map { it.trim() }
-                    .filter { it.length >= 4 }
                 customers.filter { customer ->
-                    val area = customer.area.trim()
-                    customer.routeName.trim().equals(route, ignoreCase = true) ||
-                        area.equals(route, ignoreCase = true) ||
-                        tokens.any { token -> area.contains(token, ignoreCase = true) }
+                    customer.routeName.trim().equals(route, ignoreCase = true)
                 }
             }
         }
@@ -566,9 +559,10 @@ fun StocklineApp() {
                     stock = stock,
                     customers = routeFilteredCustomers,
                     activeRoute = activeRoute,
+                    availableRoutes = routeOptions,
                     preselectedCustomer = preselectedCustomer,
                     onClearPreselectedCustomer = { preselectedCustomer = null },
-                    onRegisterCustomer = { id, shopName, ownerName, area, phone, customerCode ->
+                    onRegisterCustomer = { id, shopName, ownerName, area, phone, customerCode, routeName ->
                         val created = withContext(Dispatchers.IO) {
                             runCatching {
                                 database.saveCustomerOffline(
@@ -579,7 +573,7 @@ fun StocklineApp() {
                                     area = area,
                                     phone = phone,
                                     customerCode = customerCode,
-                                    routeName = activeRoute.orEmpty(),
+                                    routeName = routeName.ifBlank { activeRoute.orEmpty() },
                                 )
                             }.getOrNull()
                         }
@@ -628,7 +622,8 @@ fun StocklineApp() {
                 AppTab.CUSTOMERS -> CustomersScreen(
                     customers = routeFilteredCustomers,
                     activeRoute = activeRoute,
-                    onRegisterCustomer = { id, shopName, ownerName, area, phone, customerCode ->
+                    availableRoutes = routeOptions,
+                    onRegisterCustomer = { id, shopName, ownerName, area, phone, customerCode, routeName ->
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
                                 runCatching {
@@ -640,7 +635,7 @@ fun StocklineApp() {
                                         area = area,
                                         phone = phone,
                                         customerCode = customerCode,
-                                        routeName = activeRoute.orEmpty(),
+                                        routeName = routeName.ifBlank { activeRoute.orEmpty() },
                                     )
                                 }
                             }

@@ -7,17 +7,19 @@ import { deleteCustomerAction, updateCustomerAction } from "../actions";
 export type EditableCustomer = {
   id: string;
   customerCode?: string;
+  routeName?: string;
   shopName: string;
   ownerName: string;
   area: string;
   phone: string;
 };
 
-export function CustomerRowActions({ customer }: { customer: EditableCustomer }) {
+export function CustomerRowActions({ customer, routes }: { customer: EditableCustomer; routes: string[] }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [customerCode, setCustomerCode] = useState(customer.customerCode ?? "");
+  const [routeName, setRouteName] = useState(customer.routeName ?? "");
   const [shopName, setShopName] = useState(customer.shopName);
   const [ownerName, setOwnerName] = useState(customer.ownerName);
   const [area, setArea] = useState(customer.area);
@@ -105,7 +107,16 @@ export function CustomerRowActions({ customer }: { customer: EditableCustomer })
               <input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} maxLength={100} />
             </label>
             <label>
-              Area / Route
+              Route
+              <select value={routeName} onChange={(e) => setRouteName(e.target.value)}>
+                <option value="">Unassigned</option>
+                {Array.from(new Set([...routes, ...(routeName ? [routeName] : [])])).map((route) => (
+                  <option key={route} value={route}>{route}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Area / Address
               <input value={area} onChange={(e) => setArea(e.target.value)} maxLength={100} />
             </label>
             <label>
@@ -125,6 +136,7 @@ export function CustomerRowActions({ customer }: { customer: EditableCustomer })
                 startTransition(async () => {
                   const res = await updateCustomerAction(customer.id, {
                     customerCode: customerCode.trim(),
+                    routeName: routeName.trim(),
                     shopName: shopName.trim(),
                     ownerName: ownerName.trim(),
                     area: area.trim(),

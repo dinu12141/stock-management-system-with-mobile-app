@@ -87,9 +87,10 @@ fun NewSaleScreen(
     stock: List<StockItem>,
     customers: List<CustomerRecord>,
     activeRoute: String? = null,
+    availableRoutes: List<String> = emptyList(),
     preselectedCustomer: CustomerRecord?,
     onClearPreselectedCustomer: () -> Unit,
-    onRegisterCustomer: suspend (id: String, shopName: String, ownerName: String, area: String, phone: String, customerCode: String) -> CustomerRecord?,
+    onRegisterCustomer: suspend (id: String, shopName: String, ownerName: String, area: String, phone: String, customerCode: String, routeName: String) -> CustomerRecord?,
     onConfirmSale: suspend (
         saleId: String,
         customerId: String,
@@ -937,11 +938,12 @@ fun NewSaleScreen(
 
     if (showRegisterDialog) {
         RegisterCustomerDialog(
-            defaultArea = activeRoute.orEmpty(),
+            defaultRoute = activeRoute.orEmpty(),
+            availableRoutes = availableRoutes,
             onDismiss = { showRegisterDialog = false },
-            onConfirm = { shopName, ownerName, area, phone, customerCode ->
+            onConfirm = { shopName, ownerName, area, phone, customerCode, routeName ->
                 scope.launch {
-                    val created = onRegisterCustomer(UUID.randomUUID().toString(), shopName, ownerName, area, phone, customerCode)
+                    val created = onRegisterCustomer(UUID.randomUUID().toString(), shopName, ownerName, area, phone, customerCode, routeName)
                     if (created != null) {
                         selectedCustomer = created
                         customerPickerExpanded = false

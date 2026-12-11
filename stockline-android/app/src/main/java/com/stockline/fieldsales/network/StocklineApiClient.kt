@@ -157,6 +157,7 @@ object StocklineApiClient {
                     JSONObject()
                         .put("id", c.id)
                         .put("customerCode", c.customerCode)
+                        .put("routeName", c.routeName)
                         .put("shopName", c.shopName)
                         .put("ownerName", c.ownerName)
                         .put("area", c.area)

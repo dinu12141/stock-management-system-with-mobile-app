@@ -405,6 +405,7 @@ export async function updateCustomerAction(
   customerId: string,
   input: {
     customerCode: string;
+    routeName: string;
     shopName: string;
     ownerName: string;
     area: string;

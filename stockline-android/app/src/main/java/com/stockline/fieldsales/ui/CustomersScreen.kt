@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.AddShoppingCart
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PersonOutline
@@ -80,7 +81,8 @@ private enum class CustomerSyncFilter(val label: String) {
 fun CustomersScreen(
     customers: List<CustomerRecord>,
     activeRoute: String? = null,
-    onRegisterCustomer: (id: String, shopName: String, ownerName: String, area: String, phone: String, customerCode: String) -> Unit,
+    availableRoutes: List<String> = emptyList(),
+    onRegisterCustomer: (id: String, shopName: String, ownerName: String, area: String, phone: String, customerCode: String, routeName: String) -> Unit,
     onSelectForSale: (CustomerRecord) -> Unit,
     onBackToStock: () -> Unit = {},
 ) {
@@ -467,10 +469,11 @@ fun CustomersScreen(
 
     if (showRegisterDialog) {
         RegisterCustomerDialog(
-            defaultArea = activeRoute.orEmpty(),
+            defaultRoute = activeRoute.orEmpty(),
+            availableRoutes = availableRoutes,
             onDismiss = { showRegisterDialog = false },
-            onConfirm = { shopName, ownerName, area, phone, customerCode ->
-                onRegisterCustomer(UUID.randomUUID().toString(), shopName, ownerName, area, phone, customerCode)
+            onConfirm = { shopName, ownerName, area, phone, customerCode, routeName ->
+                onRegisterCustomer(UUID.randomUUID().toString(), shopName, ownerName, area, phone, customerCode, routeName)
                 showRegisterDialog = false
             },
         )
@@ -549,16 +552,25 @@ private fun CustomerMetaRow(
 
 @Composable
 fun RegisterCustomerDialog(
-    defaultArea: String = "",
+    defaultRoute: String = "",
+    availableRoutes: List<String> = emptyList(),
     onDismiss: () -> Unit,
-    onConfirm: (shopName: String, ownerName: String, area: String, phone: String, customerCode: String) -> Unit,
+    onConfirm: (shopName: String, ownerName: String, area: String, phone: String, customerCode: String, routeName: String) -> Unit,
 ) {
     var customerCode by remember { mutableStateOf("") }
+    var selectedRoute by remember(defaultRoute) { mutableStateOf(defaultRoute) }
+    var routeMenuOpen by remember { mutableStateOf(false) }
     var shopName by remember { mutableStateOf("") }
     var ownerName by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
-    var area by remember(defaultArea) { mutableStateOf(defaultArea) }
+    var area by remember { mutableStateOf("") }
 
+    val routeChoices = remember(availableRoutes, defaultRoute) {
+        (availableRoutes + listOf(defaultRoute))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
     val valid = shopName.isNotBlank() && CustomerValidator.isValidPhone(phone)
 
     AlertDialog(
@@ -566,6 +578,45 @@ fun RegisterCustomerDialog(
         title = { Text("Register shop") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = selectedRoute.ifBlank { "Unassigned" },
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Route *") },
+                        trailingIcon = {
+                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Choose route")
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clickable { routeMenuOpen = true },
+                    )
+                    DropdownMenu(
+                        expanded = routeMenuOpen,
+                        onDismissRequest = { routeMenuOpen = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Unassigned") },
+                            onClick = {
+                                selectedRoute = ""
+                                routeMenuOpen = false
+                            },
+                        )
+                        routeChoices.forEach { route ->
+                            DropdownMenuItem(
+                                text = { Text(route) },
+                                onClick = {
+                                    selectedRoute = route
+                                    routeMenuOpen = false
+                                },
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = customerCode,
                     onValueChange = { customerCode = it },
@@ -598,7 +649,7 @@ fun RegisterCustomerDialog(
                 OutlinedTextField(
                     value = area,
                     onValueChange = { area = it },
-                    label = { Text("Area / town") },
+                    label = { Text("Area / address") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -607,7 +658,16 @@ fun RegisterCustomerDialog(
         confirmButton = {
             Button(
                 enabled = valid,
-                onClick = { onConfirm(shopName, ownerName, area.ifBlank { defaultArea }, phone, customerCode.trim()) },
+                onClick = {
+                    onConfirm(
+                        shopName,
+                        ownerName,
+                        area,
+                        phone,
+                        customerCode.trim(),
+                        selectedRoute.trim(),
+                    )
+                },
             ) {
                 Text("Save offline & sync")
             }

@@ -15,6 +15,7 @@ type SyncCustomerInput = {
   ownerName?: unknown;
   area?: unknown;
   phone?: unknown;
+  routeName?: unknown;
 };
 
 type SyncCollectionInput = {
@@ -254,10 +255,11 @@ export class MobileSyncController {
       throw new BadRequestException('Enter a valid shop name and phone number.');
     }
     const customerCode = cleanText(body.customerCode, 40);
+    const routeName = cleanText(body.routeName, 100);
     const inserted = await this.database.pool.query(
-      `INSERT INTO customers (id, officer_id, customer_code, shop_name, owner_name, area, phone)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING RETURNING id`,
-      [id, officerId, customerCode, shopName, ownerName, area, phone],
+      `INSERT INTO customers (id, officer_id, customer_code, route_name, shop_name, owner_name, area, phone)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO NOTHING RETURNING id`,
+      [id, officerId, customerCode, routeName, shopName, ownerName, area, phone],
     );
     if (!inserted.rowCount) {
       const replay = await this.database.pool.query(
@@ -343,7 +345,7 @@ export class MobileSyncController {
     const { rows } = await db.query(`
       SELECT c.id, COALESCE(c.customer_code, '') AS "customerCode", c.shop_name AS "shopName",
         c.owner_name AS "ownerName", c.area, c.phone,
-        COALESCE(r.name, '') AS "routeName",
+        COALESCE(NULLIF(c.route_name, ''), r.name, '') AS "routeName",
         a.display_name AS "addedBy", c.created_at AS "createdAt"
       FROM customers c
       JOIN accounts a ON a.id = c.officer_id

@@ -85,7 +85,7 @@ private fun PreviewNewSaleScreen() {
             customers = previewCustomers,
             preselectedCustomer = previewCustomers.first(),
             onClearPreselectedCustomer = {},
-            onRegisterCustomer = { _, _, _, _, _, _ -> null },
+            onRegisterCustomer = { _, _, _, _, _, _, _ -> null },
             onConfirmSale = { _, _, _, _, _ -> Result.failure(IllegalStateException("Preview")) },
             onPrintReceipt = {},
         )
@@ -98,7 +98,7 @@ private fun PreviewCustomersScreen() {
     StocklineTheme {
         CustomersScreen(
             customers = previewCustomers,
-            onRegisterCustomer = { _, _, _, _, _, _ -> },
+            onRegisterCustomer = { _, _, _, _, _, _, _ -> },
             onSelectForSale = {},
         )
     }

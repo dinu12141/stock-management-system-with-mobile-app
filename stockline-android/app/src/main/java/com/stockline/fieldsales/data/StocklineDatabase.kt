@@ -1060,6 +1060,11 @@ class StocklineDatabase private constructor(context: Context) :
                 "SELECT customer_code FROM customers WHERE id = ?",
                 arrayOf(customer.id),
             )
+            val existingRoute = queryString(
+                db,
+                "SELECT route_name FROM customers WHERE id = ?",
+                arrayOf(customer.id),
+            )
             val values = ContentValues().apply {
                 put("id", customer.id)
                 put("officer_id", officerId)
@@ -1071,7 +1076,7 @@ class StocklineDatabase private constructor(context: Context) :
                 put("sync_status", SyncStatus.SYNCED.name)
                 putNull("sync_error")
                 put("created_at", customer.createdAt)
-                put("route_name", customer.routeName)
+                put("route_name", customer.routeName.ifBlank { existingRoute.orEmpty() })
             }
             db.insertWithOnConflict("customers", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         }
