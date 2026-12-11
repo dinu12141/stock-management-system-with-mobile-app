@@ -10,6 +10,7 @@ import { cleanText, invoiceSummaryColumns, requireUuid, SalesService, type SaleI
 
 type SyncCustomerInput = {
   id?: unknown;
+  customerCode?: unknown;
   shopName?: unknown;
   ownerName?: unknown;
   area?: unknown;
@@ -88,11 +89,13 @@ export class MobileSyncController {
       const recentInvoices = await this.loadRecentInvoices(officer.id, client);
       const conflicts = await this.loadConflicts(officer, client);
       const company = await this.loadCompanySettings(client);
+      const routes = await this.loadRoutes(client);
 
       return {
         serverTime: new Date().toISOString(),
         officer: profile,
         company,
+        routes,
         device,
         stock,
         customers,
@@ -195,9 +198,10 @@ export class MobileSyncController {
       [deviceId],
     );
 
-    const [profile, company, stock, customers, recentInvoices, conflicts] = await Promise.all([
+    const [profile, company, routes, stock, customers, recentInvoices, conflicts] = await Promise.all([
       this.officerProfile(officer),
       this.loadCompanySettings(),
+      this.loadRoutes(),
       this.loadOfficerStock(officer.id),
       this.loadOfficerCustomers(officer.id),
       this.loadRecentInvoices(officer.id),
@@ -209,6 +213,7 @@ export class MobileSyncController {
       nextReceiptSeq: deviceRow?.next_receipt_seq ?? 1,
       officer: profile,
       company,
+      routes,
       customerResults,
       saleResults,
       collectionResults,
@@ -248,10 +253,11 @@ export class MobileSyncController {
         !/^\+?[0-9() .-]+$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, ''))) {
       throw new BadRequestException('Enter a valid shop name and phone number.');
     }
+    const customerCode = cleanText(body.customerCode, 40);
     const inserted = await this.database.pool.query(
-      `INSERT INTO customers (id, officer_id, shop_name, owner_name, area, phone)
-       VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING RETURNING id`,
-      [id, officerId, shopName, ownerName, area, phone],
+      `INSERT INTO customers (id, officer_id, customer_code, shop_name, owner_name, area, phone)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING RETURNING id`,
+      [id, officerId, customerCode, shopName, ownerName, area, phone],
     );
     if (!inserted.rowCount) {
       const replay = await this.database.pool.query(
@@ -328,9 +334,15 @@ export class MobileSyncController {
     return rows;
   }
 
+  private async loadRoutes(db: Pick<PoolClient, 'query'> = this.database.pool): Promise<string[]> {
+    const { rows } = await db.query<{ name: string }>('SELECT name FROM sales_routes ORDER BY lower(name), name');
+    return rows.map((r) => r.name);
+  }
+
   private async loadOfficerCustomers(officerId: string, db: Pick<PoolClient, 'query'> = this.database.pool) {
     const { rows } = await db.query(`
-      SELECT c.id, c.shop_name AS "shopName", c.owner_name AS "ownerName", c.area, c.phone,
+      SELECT c.id, COALESCE(c.customer_code, '') AS "customerCode", c.shop_name AS "shopName",
+        c.owner_name AS "ownerName", c.area, c.phone,
         a.display_name AS "addedBy", c.created_at AS "createdAt"
       FROM customers c JOIN accounts a ON a.id = c.officer_id
       WHERE c.officer_id = $1

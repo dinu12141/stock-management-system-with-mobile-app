@@ -72,6 +72,7 @@ data class StockItem(
 data class CustomerRecord(
     val id: String,
     val officerId: String,
+    val customerCode: String = "",
     val shopName: String,
     val ownerName: String,
     val area: String,

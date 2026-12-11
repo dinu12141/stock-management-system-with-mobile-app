@@ -68,6 +68,10 @@ object ReceiptBitmapRenderer {
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textSize = baseSize + 1f
         }
+        val metaPaint = Paint(regularPaint).apply {
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = baseSize + 2.5f
+        }
         val footerPaint = Paint(regularPaint).apply {
             textSize = (baseSize - 3.5f).coerceAtLeast(14f)
         }
@@ -97,6 +101,13 @@ object ReceiptBitmapRenderer {
             val isPoweredBy = trimmed.startsWith("Powered by Cosmo Solutions", ignoreCase = true) ||
                 trimmed == "0717266563"
             val isItemsSection = dividerCount in 2..3 && passedItemHeader
+            val isMetaSection = dividerCount == 1 && (
+                trimmed.startsWith("Invoice:", ignoreCase = true) ||
+                    trimmed.startsWith("Date:", ignoreCase = true) ||
+                    trimmed.startsWith("Officer:", ignoreCase = true) ||
+                    trimmed.startsWith("Shop:", ignoreCase = true) ||
+                    trimmed.startsWith("Area:", ignoreCase = true)
+                )
             if (trimmed.startsWith("Item") && trimmed.contains("Amount")) {
                 passedItemHeader = true
             }
@@ -117,6 +128,7 @@ object ReceiptBitmapRenderer {
                 val rightText = gapMatch.groupValues[2].trim()
                 val basePairPaint = when {
                     isEmphasis -> boldPaint
+                    isMetaSection -> metaPaint
                     isItemsSection -> itemPricePaint
                     else -> regularPaint
                 }
@@ -166,6 +178,7 @@ object ReceiptBitmapRenderer {
             // Standard left-aligned or Sinhala wrapped text (larger bold for product items!)
             val p = when {
                 isItemsSection -> itemTitlePaint
+                isMetaSection -> metaPaint
                 isEmphasis -> boldPaint
                 else -> regularPaint
             }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -144,6 +145,7 @@ fun ReceiptsAndSyncScreen(
     ) -> Result<LocalCollectionRecord>,
     onReprintSale: (LocalSaleRecord) -> Unit,
     onPrintCollection: (LocalCollectionRecord, Long) -> Unit,
+    onPrintReport: (List<LocalSaleRecord>) -> Unit = {},
     onOpenPrinterTest: () -> Unit,
     onReauthenticate: (password: String, onDone: (String?) -> Unit) -> Unit,
     onChangePassword: suspend (currentPassword: String, newPassword: String) -> String? = { _, _ -> null },
@@ -943,11 +945,34 @@ fun ReceiptsAndSyncScreen(
     }
 
     if (showSalesReportDialog) {
+        val itemTotals = remember(filteredSales) {
+            val map = linkedMapOf<String, Triple<String, Int, Long>>()
+            for (sale in filteredSales) {
+                for (line in sale.lines) {
+                    val key = "${line.sku}::${line.name}"
+                    val prev = map[key]
+                    if (prev == null) {
+                        map[key] = Triple(line.name, line.quantity, line.lineTotalCents)
+                    } else {
+                        map[key] = Triple(prev.first, prev.second + line.quantity, prev.third + line.lineTotalCents)
+                    }
+                }
+            }
+            map.values.toList()
+        }
+        val totalUnitsSold = remember(itemTotals) { itemTotals.sumOf { it.second } }
+
         AlertDialog(
             onDismissRequest = { showSalesReportDialog = false },
             title = { Text("Field sales summary") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Invoices shown")
                         Text("${filteredSales.size}", fontWeight = FontWeight.Bold)
@@ -968,10 +993,96 @@ fun ReceiptsAndSyncScreen(
                         Text("Pending offline sync")
                         Text("${summary.totalPending}", fontWeight = FontWeight.SemiBold)
                     }
+
+                    if (filteredSales.isNotEmpty()) {
+                        androidx.compose.material3.HorizontalDivider()
+                        Text(
+                            text = "Shops & Items Sold",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = StocklineColors.ForestGreen,
+                        )
+                        filteredSales.forEach { sale ->
+                            Surface(
+                                color = StocklineColors.SurfaceBg,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, StocklineColors.BorderSoft),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(
+                                            text = "${sale.receiptRef} · ${sale.shopName}",
+                                            fontWeight = FontWeight.SemiBold,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Text(
+                                            text = MoneyFormat.formatLkr(sale.totalCents),
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = StocklineColors.PrimaryGreen,
+                                        )
+                                    }
+                                    sale.lines.forEach { line ->
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text(
+                                                text = "  ${line.name} (${line.quantity} pcs)",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = StocklineColors.MutedText,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Text(
+                                                text = MoneyFormat.formatLkr(line.lineTotalCents),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = StocklineColors.MutedText,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        androidx.compose.material3.HorizontalDivider()
+                        Text(
+                            text = "Total Quantity Sold by Item ($totalUnitsSold pcs)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = StocklineColors.ForestGreen,
+                        )
+                        itemTotals.forEach { (name, qty, amountCents) ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    text = "$name ($qty pcs)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = MoneyFormat.formatLkr(amountCents),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
-                Button(onClick = { showSalesReportDialog = false }) { Text("Close") }
+                Button(
+                    enabled = filteredSales.isNotEmpty(),
+                    onClick = {
+                        showSalesReportDialog = false
+                        onPrintReport(filteredSales)
+                    },
+                ) {
+                    Text("Print Report")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSalesReportDialog = false }) { Text("Close") }
             },
         )
     }

@@ -138,6 +138,7 @@ object StocklineApiClient {
             customers = parseCustomers(json.getJSONArray("customers"), officer.getString("id")),
             recentInvoices = parseInvoices(json.optJSONArray("recentInvoices"), officer.getString("id")),
             company = parseCompany(json.optJSONObject("company")),
+            routes = parseRoutes(json.optJSONArray("routes")),
         )
     }
 
@@ -155,6 +156,7 @@ object StocklineApiClient {
                 put(
                     JSONObject()
                         .put("id", c.id)
+                        .put("customerCode", c.customerCode)
                         .put("shopName", c.shopName)
                         .put("ownerName", c.ownerName)
                         .put("area", c.area)
@@ -265,7 +267,13 @@ object StocklineApiClient {
             customers = parseCustomers(json.getJSONArray("customers"), officerId),
             recentInvoices = parseInvoices(json.optJSONArray("recentInvoices"), officerId),
             company = json.optJSONObject("company")?.let { parseCompany(it) },
+            routes = parseRoutes(json.optJSONArray("routes")),
         )
+    }
+
+    private fun parseRoutes(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        return List(arr.length()) { arr.optString(it).trim() }.filter { it.isNotBlank() }
     }
 
     private fun parseCompany(obj: JSONObject?): CompanyProfile = CompanyProfile(
@@ -294,6 +302,7 @@ object StocklineApiClient {
             CustomerRecord(
                 id = obj.getString("id"),
                 officerId = officerId,
+                customerCode = obj.optString("customerCode", ""),
                 shopName = obj.getString("shopName"),
                 ownerName = obj.optString("ownerName", ""),
                 area = obj.optString("area", ""),

@@ -86,9 +86,10 @@ import kotlinx.coroutines.launch
 fun NewSaleScreen(
     stock: List<StockItem>,
     customers: List<CustomerRecord>,
+    activeRoute: String? = null,
     preselectedCustomer: CustomerRecord?,
     onClearPreselectedCustomer: () -> Unit,
-    onRegisterCustomer: suspend (id: String, shopName: String, ownerName: String, area: String, phone: String) -> CustomerRecord?,
+    onRegisterCustomer: suspend (id: String, shopName: String, ownerName: String, area: String, phone: String, customerCode: String) -> CustomerRecord?,
     onConfirmSale: suspend (
         saleId: String,
         customerId: String,
@@ -146,11 +147,19 @@ fun NewSaleScreen(
         val list = if (q.isEmpty()) customers
         else {
             val digits = q.filter(Char::isDigit)
-            customers.filter {
-                it.shopName.lowercase().contains(q) ||
-                    it.ownerName.lowercase().contains(q) ||
-                    it.area.lowercase().contains(q) ||
-                    (digits.isNotEmpty() && it.phone.filter(Char::isDigit).contains(digits))
+            val exactCodeMatch = customers.firstOrNull {
+                it.customerCode.isNotBlank() && it.customerCode.trim().equals(q, ignoreCase = true)
+            }
+            if (exactCodeMatch != null) {
+                listOf(exactCodeMatch)
+            } else {
+                customers.filter {
+                    it.customerCode.lowercase().contains(q) ||
+                        it.shopName.lowercase().contains(q) ||
+                        it.ownerName.lowercase().contains(q) ||
+                        it.area.lowercase().contains(q) ||
+                        (digits.isNotEmpty() && it.phone.filter(Char::isDigit).contains(digits))
+                }
             }
         }
         list.take(8)
@@ -350,8 +359,21 @@ fun NewSaleScreen(
                         if (customerPickerExpanded || activeCustomer == null) {
                             OutlinedTextField(
                                 value = customerSearch,
-                                onValueChange = { customerSearch = it },
-                                placeholder = { Text("Find shop or phone (works offline)") },
+                                onValueChange = { next ->
+                                    customerSearch = next
+                                    val trimmed = next.trim()
+                                    if (trimmed.isNotEmpty()) {
+                                        val exact = customers.firstOrNull {
+                                            it.customerCode.isNotBlank() && it.customerCode.trim().equals(trimmed, ignoreCase = true)
+                                        }
+                                        if (exact != null) {
+                                            selectedCustomer = exact
+                                            customerPickerExpanded = false
+                                            errorMessage = null
+                                        }
+                                    }
+                                },
+                                placeholder = { Text("Enter shop code, name or phone") },
                                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(12.dp),
@@ -385,7 +407,11 @@ fun NewSaleScreen(
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Column(Modifier.weight(1f)) {
-                                                    Text(customer.shopName, fontWeight = FontWeight.SemiBold, color = StocklineColors.ForestGreen)
+                                                    Text(
+                                                        text = if (customer.customerCode.isNotBlank()) "#${customer.customerCode} · ${customer.shopName}" else customer.shopName,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = StocklineColors.ForestGreen,
+                                                    )
                                                     Text(
                                                         listOf(customer.area, customer.phone).filter { it.isNotBlank() }.joinToString(" · "),
                                                         style = MaterialTheme.typography.bodySmall,
@@ -906,10 +932,11 @@ fun NewSaleScreen(
 
     if (showRegisterDialog) {
         RegisterCustomerDialog(
+            defaultArea = activeRoute.orEmpty(),
             onDismiss = { showRegisterDialog = false },
-            onConfirm = { shopName, ownerName, area, phone ->
+            onConfirm = { shopName, ownerName, area, phone, customerCode ->
                 scope.launch {
-                    val created = onRegisterCustomer(UUID.randomUUID().toString(), shopName, ownerName, area, phone)
+                    val created = onRegisterCustomer(UUID.randomUUID().toString(), shopName, ownerName, area, phone, customerCode)
                     if (created != null) {
                         selectedCustomer = created
                         customerPickerExpanded = false

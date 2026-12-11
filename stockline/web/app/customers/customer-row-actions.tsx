@@ -1,0 +1,92 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { updateCustomerAction } from "../actions";
+
+export type EditableCustomer = {
+  id: string;
+  customerCode?: string;
+  shopName: string;
+  ownerName: string;
+  area: string;
+  phone: string;
+};
+
+export function CustomerRowActions({ customer }: { customer: EditableCustomer }) {
+  const [editing, setEditing] = useState(false);
+  const [customerCode, setCustomerCode] = useState(customer.customerCode ?? "");
+  const [shopName, setShopName] = useState(customer.shopName);
+  const [ownerName, setOwnerName] = useState(customer.ownerName);
+  const [area, setArea] = useState(customer.area);
+  const [phone, setPhone] = useState(customer.phone);
+  const [error, setError] = useState("");
+  const [pending, startTransition] = useTransition();
+
+  return (
+    <div className="product-actions-cell">
+      <button
+        type="button"
+        className="secondary btn-compact"
+        disabled={pending}
+        onClick={() => {
+          setEditing((v) => !v);
+          setError("");
+        }}
+      >
+        {editing ? "Close" : "Edit"}
+      </button>
+
+      {editing && (
+        <div className="card inline-edit-panel">
+          <div className="form-grid">
+            <label>
+              Customer No. / Code
+              <input value={customerCode} onChange={(e) => setCustomerCode(e.target.value)} placeholder="e.g. 101" maxLength={40} />
+            </label>
+            <label>
+              Shop name *
+              <input value={shopName} onChange={(e) => setShopName(e.target.value)} maxLength={100} required />
+            </label>
+            <label>
+              Owner / Customer name
+              <input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} maxLength={100} />
+            </label>
+            <label>
+              Area / Route
+              <input value={area} onChange={(e) => setArea(e.target.value)} maxLength={100} />
+            </label>
+            <label>
+              Phone *
+              <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={100} required />
+            </label>
+          </div>
+          {error && <p className="stock-line-error">{error}</p>}
+          <div className="form-controls">
+            <button type="button" className="secondary btn-compact" onClick={() => setEditing(false)}>Cancel</button>
+            <button
+              type="button"
+              className="primary btn-compact"
+              disabled={pending || !shopName.trim() || !phone.trim()}
+              onClick={() => {
+                setError("");
+                startTransition(async () => {
+                  const res = await updateCustomerAction(customer.id, {
+                    customerCode: customerCode.trim(),
+                    shopName: shopName.trim(),
+                    ownerName: ownerName.trim(),
+                    area: area.trim(),
+                    phone: phone.trim(),
+                  });
+                  if (res.error) setError(res.error);
+                  else setEditing(false);
+                });
+              }}
+            >
+              {pending ? "Saving…" : "Save changes"}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

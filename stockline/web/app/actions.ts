@@ -400,3 +400,28 @@ export async function updateCompanySettingsAction(input: {
     return errorState(error);
   }
 }
+
+export async function updateCustomerAction(
+  customerId: string,
+  input: {
+    customerCode: string;
+    shopName: string;
+    ownerName: string;
+    area: string;
+    phone: string;
+  },
+): Promise<{ error: string }> {
+  const { token } = await requireAdminSession();
+  try {
+    await apiRequest(`customers/${encodeURIComponent(customerId)}`, {
+      method: "PATCH",
+      token,
+      body: input,
+    });
+    revalidatePath("/customers");
+    revalidatePath("/sales");
+    return { error: "" };
+  } catch (error) {
+    return errorState(error);
+  }
+}

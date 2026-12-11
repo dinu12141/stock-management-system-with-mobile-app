@@ -44,6 +44,7 @@ data class BootstrapPayload(
     val customers: List<CustomerRecord>,
     val recentInvoices: List<LocalSaleRecord>,
     val company: CompanyProfile = CompanyProfile(),
+    val routes: List<String> = emptyList(),
 )
 
 data class SyncItemResult(
@@ -64,6 +65,7 @@ data class SyncResponsePayload(
     val customers: List<CustomerRecord>,
     val recentInvoices: List<LocalSaleRecord>,
     val company: CompanyProfile? = null,
+    val routes: List<String> = emptyList(),
 )
 
 class LocalSaleValidationException(message: String) : IllegalStateException(message)
@@ -129,6 +131,7 @@ class StocklineDatabase private constructor(context: Context) :
             CREATE TABLE customers (
                 id TEXT PRIMARY KEY,
                 officer_id TEXT NOT NULL,
+                customer_code TEXT NOT NULL DEFAULT '',
                 shop_name TEXT NOT NULL,
                 owner_name TEXT NOT NULL,
                 area TEXT NOT NULL,
@@ -220,6 +223,37 @@ class StocklineDatabase private constructor(context: Context) :
             )
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_collections_invoice ON local_collections(invoice_id)")
         }
+        if (oldVersion < 3) {
+            runCatching {
+                db.execSQL("ALTER TABLE customers ADD COLUMN customer_code TEXT NOT NULL DEFAULT ''")
+            }
+        }
+    }
+
+    @Synchronized
+    fun getAvailableRoutes(): List<String> {
+        val raw = getState(KEY_AVAILABLE_ROUTES) ?: return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            List(arr.length()) { arr.optString(it) }.filter { it.isNotBlank() }
+        }.getOrDefault(emptyList())
+    }
+
+    @Synchronized
+    fun getActiveRoute(): String? = getState(KEY_ACTIVE_ROUTE)
+
+    @Synchronized
+    fun setActiveRoute(route: String) {
+        writableDatabase.let { db ->
+            putStateInDb(db, KEY_ACTIVE_ROUTE, route.trim())
+        }
+    }
+
+    private fun saveRoutesInDb(db: SQLiteDatabase, routes: List<String>) {
+        if (routes.isEmpty()) return
+        val arr = org.json.JSONArray()
+        routes.forEach { arr.put(it) }
+        putStateInDb(db, KEY_AVAILABLE_ROUTES, arr.toString())
     }
 
     @Synchronized
@@ -409,6 +443,7 @@ class StocklineDatabase private constructor(context: Context) :
             mergeCustomersInDb(db, payload.officerId, payload.customers)
             mergeServerInvoicesInDb(db, payload.officerId, payload.recentInvoices)
             saveCompanyProfileInDb(db, payload.company)
+            saveRoutesInDb(db, payload.routes)
         }
     }
 
@@ -481,7 +516,7 @@ class StocklineDatabase private constructor(context: Context) :
         val all = mutableListOf<CustomerRecord>()
         readableDatabase.rawQuery(
             """
-            SELECT id, officer_id, shop_name, owner_name, area, phone, sync_status, sync_error, created_at
+            SELECT id, officer_id, customer_code, shop_name, owner_name, area, phone, sync_status, sync_error, created_at
             FROM customers
             WHERE officer_id = ?
             ORDER BY CASE WHEN sync_status = 'PENDING' THEN 0 ELSE 1 END, lower(shop_name), created_at DESC
@@ -492,15 +527,17 @@ class StocklineDatabase private constructor(context: Context) :
                 val record = CustomerRecord(
                     id = cursor.getString(0),
                     officerId = cursor.getString(1),
-                    shopName = cursor.getString(2),
-                    ownerName = cursor.getString(3),
-                    area = cursor.getString(4),
-                    phone = cursor.getString(5),
-                    syncStatus = SyncStatus.fromStorage(cursor.getString(6)),
-                    syncError = if (cursor.isNull(7)) null else cursor.getString(7),
-                    createdAt = cursor.getString(8),
+                    customerCode = cursor.getString(2),
+                    shopName = cursor.getString(3),
+                    ownerName = cursor.getString(4),
+                    area = cursor.getString(5),
+                    phone = cursor.getString(6),
+                    syncStatus = SyncStatus.fromStorage(cursor.getString(7)),
+                    syncError = if (cursor.isNull(8)) null else cursor.getString(8),
+                    createdAt = cursor.getString(9),
                 )
                 if (q.isEmpty() ||
+                    record.customerCode.lowercase().contains(q) ||
                     record.shopName.lowercase().contains(q) ||
                     record.ownerName.lowercase().contains(q) ||
                     record.area.lowercase().contains(q) ||
@@ -521,7 +558,9 @@ class StocklineDatabase private constructor(context: Context) :
         ownerName: String,
         area: String,
         phone: String,
+        customerCode: String = "",
     ): CustomerRecord {
+        val cleanCode = customerCode.trim().take(40)
         val cleanShop = shopName.trim().take(100)
         val cleanOwner = ownerName.trim().take(100)
         val cleanArea = area.trim().take(100)
@@ -534,6 +573,7 @@ class StocklineDatabase private constructor(context: Context) :
             val values = ContentValues().apply {
                 put("id", id)
                 put("officer_id", officerId)
+                put("customer_code", cleanCode)
                 put("shop_name", cleanShop)
                 put("owner_name", cleanOwner)
                 put("area", cleanArea)
@@ -547,6 +587,7 @@ class StocklineDatabase private constructor(context: Context) :
         return CustomerRecord(
             id = id,
             officerId = officerId,
+            customerCode = cleanCode,
             shopName = cleanShop,
             ownerName = cleanOwner,
             area = cleanArea,
@@ -915,6 +956,7 @@ class StocklineDatabase private constructor(context: Context) :
                 db.update("officer_sessions", routeValues, "officer_id = ?", arrayOf(officerId))
             }
             payload.company?.let { saveCompanyProfileInDb(db, it) }
+            saveRoutesInDb(db, payload.routes)
             for (result in payload.customerResults) {
                 val values = ContentValues().apply {
                     if (result.synced) {
@@ -1003,6 +1045,7 @@ class StocklineDatabase private constructor(context: Context) :
             val values = ContentValues().apply {
                 put("id", customer.id)
                 put("officer_id", officerId)
+                put("customer_code", customer.customerCode)
                 put("shop_name", customer.shopName)
                 put("owner_name", customer.ownerName)
                 put("area", customer.area)
@@ -1164,7 +1207,7 @@ class StocklineDatabase private constructor(context: Context) :
     private fun getCustomerByIdInDb(db: SQLiteDatabase, customerId: String, officerId: String): CustomerRecord? {
         db.rawQuery(
             """
-            SELECT id, officer_id, shop_name, owner_name, area, phone, sync_status, sync_error, created_at
+            SELECT id, officer_id, customer_code, shop_name, owner_name, area, phone, sync_status, sync_error, created_at
             FROM customers WHERE id = ? AND officer_id = ?
             """.trimIndent(),
             arrayOf(customerId, officerId),
@@ -1173,13 +1216,14 @@ class StocklineDatabase private constructor(context: Context) :
             return CustomerRecord(
                 id = cursor.getString(0),
                 officerId = cursor.getString(1),
-                shopName = cursor.getString(2),
-                ownerName = cursor.getString(3),
-                area = cursor.getString(4),
-                phone = cursor.getString(5),
-                syncStatus = SyncStatus.fromStorage(cursor.getString(6)),
-                syncError = if (cursor.isNull(7)) null else cursor.getString(7),
-                createdAt = cursor.getString(8),
+                customerCode = cursor.getString(2),
+                shopName = cursor.getString(3),
+                ownerName = cursor.getString(4),
+                area = cursor.getString(5),
+                phone = cursor.getString(6),
+                syncStatus = SyncStatus.fromStorage(cursor.getString(7)),
+                syncError = if (cursor.isNull(8)) null else cursor.getString(8),
+                createdAt = cursor.getString(9),
             )
         }
     }
@@ -1343,8 +1387,10 @@ class StocklineDatabase private constructor(context: Context) :
 
     companion object {
         private const val DB_NAME = "stockline_field_sales.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
         private const val KEY_CURRENT_OFFICER_ID = "current_officer_id"
+        private const val KEY_AVAILABLE_ROUTES = "available_routes"
+        private const val KEY_ACTIVE_ROUTE = "active_route"
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_PRINTER_ADDRESS = "saved_printer_address"
         private const val KEY_PRINTER_NAME = "saved_printer_name"

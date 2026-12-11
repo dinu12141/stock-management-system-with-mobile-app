@@ -79,7 +79,8 @@ private enum class CustomerSyncFilter(val label: String) {
 @Composable
 fun CustomersScreen(
     customers: List<CustomerRecord>,
-    onRegisterCustomer: (id: String, shopName: String, ownerName: String, area: String, phone: String) -> Unit,
+    activeRoute: String? = null,
+    onRegisterCustomer: (id: String, shopName: String, ownerName: String, area: String, phone: String, customerCode: String) -> Unit,
     onSelectForSale: (CustomerRecord) -> Unit,
     onBackToStock: () -> Unit = {},
 ) {
@@ -103,6 +104,7 @@ fun CustomersScreen(
                 CustomerSyncFilter.NEEDS_REVIEW -> customer.syncStatus == SyncStatus.NEEDS_REVIEW
             }
             val queryOk = q.isEmpty() ||
+                customer.customerCode.lowercase().contains(q) ||
                 customer.shopName.lowercase().contains(q) ||
                 customer.ownerName.lowercase().contains(q) ||
                 customer.area.lowercase().contains(q) ||
@@ -369,7 +371,7 @@ fun CustomersScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = customer.shopName,
+                                    text = if (customer.customerCode.isNotBlank()) "#${customer.customerCode} · ${customer.shopName}" else customer.shopName,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = StocklineColors.ForestGreen,
@@ -447,9 +449,10 @@ fun CustomersScreen(
 
     if (showRegisterDialog) {
         RegisterCustomerDialog(
+            defaultArea = activeRoute.orEmpty(),
             onDismiss = { showRegisterDialog = false },
-            onConfirm = { shopName, ownerName, area, phone ->
-                onRegisterCustomer(UUID.randomUUID().toString(), shopName, ownerName, area, phone)
+            onConfirm = { shopName, ownerName, area, phone, customerCode ->
+                onRegisterCustomer(UUID.randomUUID().toString(), shopName, ownerName, area, phone, customerCode)
                 showRegisterDialog = false
             },
         )
@@ -528,13 +531,15 @@ private fun CustomerMetaRow(
 
 @Composable
 fun RegisterCustomerDialog(
+    defaultArea: String = "",
     onDismiss: () -> Unit,
-    onConfirm: (shopName: String, ownerName: String, area: String, phone: String) -> Unit,
+    onConfirm: (shopName: String, ownerName: String, area: String, phone: String, customerCode: String) -> Unit,
 ) {
+    var customerCode by remember { mutableStateOf("") }
     var shopName by remember { mutableStateOf("") }
     var ownerName by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
-    var area by remember { mutableStateOf("") }
+    var area by remember(defaultArea) { mutableStateOf(defaultArea) }
 
     val valid = shopName.isNotBlank() && CustomerValidator.isValidPhone(phone)
 
@@ -543,6 +548,13 @@ fun RegisterCustomerDialog(
         title = { Text("Register shop") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = customerCode,
+                    onValueChange = { customerCode = it },
+                    label = { Text("Shop code / number (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 OutlinedTextField(
                     value = shopName,
                     onValueChange = { shopName = it },
@@ -577,7 +589,7 @@ fun RegisterCustomerDialog(
         confirmButton = {
             Button(
                 enabled = valid,
-                onClick = { onConfirm(shopName, ownerName, area, phone) },
+                onClick = { onConfirm(shopName, ownerName, area, phone, customerCode.trim()) },
             ) {
                 Text("Save offline & sync")
             }

@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { apiRequest, readSessionToken, requireAdminSession } from "../api-client";
 import { WorkspaceLayout } from "../workspace-layout";
+import { CustomerRowActions } from "./customer-row-actions";
 
 type Customer = {
-  id: string; shopName: string; ownerName: string; area: string; phone: string;
+  id: string; customerCode?: string; shopName: string; ownerName: string; area: string; phone: string;
   addedBy: string; createdAt: string;
 };
 
@@ -27,7 +28,7 @@ export default async function CustomersPage({ searchParams }: {
     <WorkspaceLayout current="customers">
       <div className="page-heading"><div><h1>Customers</h1><p>Find saved shops and customer details captured during field sales.</p></div></div>
       <form className="search-form" action="/customers">
-        <input type="search" name="q" maxLength={100} placeholder="Search by shop, customer or phone" aria-label="Search by shop, customer or phone" defaultValue={values.q} />
+        <input type="search" name="q" maxLength={100} placeholder="Search by code, shop, customer or phone" aria-label="Search by code, shop, customer or phone" defaultValue={values.q} />
         <select name="area" aria-label="Area" defaultValue={values.area}>
           <option value="">All areas</option>{areas.map((area) => <option key={area}>{area}</option>)}
         </select>
@@ -41,13 +42,15 @@ export default async function CustomersPage({ searchParams }: {
       <section className="card transfer-items officer-table">
         <h2>Saved shops</h2>
         <div className="table-wrap"><table>
-          <thead><tr><th>Shop</th><th>Customer / owner</th><th>Area</th><th>Phone</th><th>Added by</th></tr></thead>
+          <thead><tr><th>Code</th><th>Shop</th><th>Customer / owner</th><th>Area</th><th>Phone</th><th>Added by</th><th>Actions</th></tr></thead>
           <tbody>{customers.map((customer) => (
             <tr key={customer.id}>
+              <td>{customer.customerCode ? `#${customer.customerCode}` : "—"}</td>
               <th scope="row"><Link className="customer-detail-link" aria-current={selected?.id === customer.id ? "true" : undefined}
                 href={href({ customer: customer.id }) + "#customer-profile"}>{customer.shopName}</Link></th>
               <td>{customer.ownerName || "—"}</td><td>{customer.area || "—"}</td>
               <td>{customer.phone}</td><td>{customer.addedBy} · Mobile</td>
+              <td><CustomerRowActions customer={customer} /></td>
             </tr>
           ))}</tbody>
         </table></div>

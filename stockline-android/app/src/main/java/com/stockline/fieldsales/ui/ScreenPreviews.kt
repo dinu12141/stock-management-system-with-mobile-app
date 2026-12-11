@@ -36,8 +36,8 @@ private val previewStock = listOf(
 )
 
 private val previewCustomers = listOf(
-    CustomerRecord("c1", "officer-1", "Monaragala Super", "Nimal", "Town", "0771234567", SyncStatus.SYNCED, null, "2026-12-04T05:00:00Z"),
-    CustomerRecord("c2", "officer-1", "Lanka Stores", "Sunil", "Wellawaya", "0719876543", SyncStatus.PENDING, null, "2026-12-04T06:15:00Z"),
+    CustomerRecord("c1", "officer-1", "C001", "Monaragala Super", "Nimal", "Town", "0771234567", SyncStatus.SYNCED, null, "2026-12-04T05:00:00Z"),
+    CustomerRecord("c2", "officer-1", "C002", "Lanka Stores", "Sunil", "Wellawaya", "0719876543", SyncStatus.PENDING, null, "2026-12-04T06:15:00Z"),
 )
 
 private val previewSales = listOf(
@@ -85,7 +85,7 @@ private fun PreviewNewSaleScreen() {
             customers = previewCustomers,
             preselectedCustomer = previewCustomers.first(),
             onClearPreselectedCustomer = {},
-            onRegisterCustomer = { _, _, _, _, _ -> null },
+            onRegisterCustomer = { _, _, _, _, _, _ -> null },
             onConfirmSale = { _, _, _, _, _ -> Result.failure(IllegalStateException("Preview")) },
             onPrintReceipt = {},
         )
@@ -98,7 +98,7 @@ private fun PreviewCustomersScreen() {
     StocklineTheme {
         CustomersScreen(
             customers = previewCustomers,
-            onRegisterCustomer = { _, _, _, _, _ -> },
+            onRegisterCustomer = { _, _, _, _, _, _ -> },
             onSelectForSale = {},
         )
     }

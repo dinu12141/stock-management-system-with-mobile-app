@@ -97,6 +97,85 @@ object ReceiptFormatter {
         }
     }
 
+    fun formatSalesReport(
+        sales: List<LocalSaleRecord>,
+        officerName: String,
+        routeFilter: String = "",
+        columns: Int = 32,
+        companyName: String = "COSMO STOCK MANAGEMENT",
+        companyAddress: String = "",
+        companyPhone: String = "",
+    ): String {
+        val width = columns.coerceIn(24, 80)
+        val dash = "-".repeat(width)
+        val doubleDash = if (width >= 40) "=".repeat(width) else dash
+        val effectiveCompany = companyName.ifBlank { "COSMO STOCK MANAGEMENT" }
+        val totalSalesCents = sales.sumOf { it.totalCents }
+        val cashTotalCents = sales.filter { it.method == PaymentMethod.CASH }.sumOf { it.totalCents }
+        val creditDueCents = sales.sumOf { it.outstandingCents }
+
+        data class ItemTotal(val name: String, var qty: Int, var totalCents: Long)
+        val itemTotals = linkedMapOf<String, ItemTotal>()
+        var totalUnits = 0
+        for (sale in sales) {
+            for (line in sale.lines) {
+                totalUnits += line.quantity
+                val key = "${line.sku}::${line.name}"
+                val entry = itemTotals.getOrPut(key) { ItemTotal(line.name, 0, 0L) }
+                entry.qty += line.quantity
+                entry.totalCents += line.lineTotalCents
+            }
+        }
+
+        return buildString {
+            appendLine(centerText(effectiveCompany, width))
+            if (companyAddress.isNotBlank()) {
+                wrapWords(companyAddress.trim(), width).forEach { appendLine(centerText(it, width)) }
+            }
+            if (companyPhone.isNotBlank()) {
+                appendLine(centerText("Tel: ${companyPhone.trim()}", width))
+            }
+            appendLine(doubleDash)
+            appendLine(centerText("FIELD SALES SUMMARY", width))
+            appendLine(formatLeftRight("Date:", dateFormatter.format(Instant.now()), width))
+            wrapPrefixed("Officer: ", officerName, width).forEach { appendLine(it) }
+            if (routeFilter.isNotBlank()) {
+                wrapPrefixed("Route: ", routeFilter, width).forEach { appendLine(it) }
+            }
+            appendLine(formatLeftRight("Invoices:", "${sales.size}", width))
+            appendLine(formatLeftRight("Total Sales:", MoneyFormat.formatLkr(totalSalesCents), width))
+            appendLine(formatLeftRight("Cash Sales:", MoneyFormat.formatLkr(cashTotalCents), width))
+            appendLine(formatLeftRight("Credit Due:", MoneyFormat.formatLkr(creditDueCents), width))
+            appendLine(doubleDash)
+            appendLine(cleanLine("SHOPS & ITEMS SOLD", width))
+            appendLine(dash)
+            for (sale in sales) {
+                wrapWords("${sale.receiptRef} - ${sale.shopName}", width).forEach { appendLine(it) }
+                for (line in sale.lines) {
+                    wrapWords("  ${sanitizeText(line.name)}", width).forEach { appendLine(it) }
+                    val qtyPrice = "  ${line.quantity} x ${MoneyFormat.formatLkr(line.priceCents.toLong())}"
+                    appendLine(formatLeftRight(qtyPrice, MoneyFormat.formatLkr(line.lineTotalCents), width))
+                }
+                appendLine(formatLeftRight("  Bill Total:", MoneyFormat.formatLkr(sale.totalCents), width))
+                appendLine(dash)
+            }
+            appendLine(cleanLine("TOTAL ITEMS SOLD", width))
+            appendLine(doubleDash)
+            for (entry in itemTotals.values) {
+                wrapWords(sanitizeText(entry.name), width).forEach { appendLine(it) }
+                appendLine(formatLeftRight("  Qty: ${entry.qty} pcs", MoneyFormat.formatLkr(entry.totalCents), width))
+            }
+            appendLine(doubleDash)
+            appendLine(formatLeftRight("Total Units:", "$totalUnits pcs", width))
+            appendLine(formatLeftRight("Grand Total:", MoneyFormat.formatLkr(totalSalesCents), width))
+            appendLine(dash)
+            appendPoweredByFooter(width)
+            appendLine()
+            appendLine()
+            appendLine()
+        }
+    }
+
     fun formatCollectionReceipt(
         collection: LocalCollectionRecord,
         remainingBalanceCents: Long,

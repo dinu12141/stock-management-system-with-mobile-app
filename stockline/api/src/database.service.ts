@@ -39,7 +39,7 @@ export class DatabaseService implements OnApplicationShutdown {
   }
 
   private async runInitialize() {
-    const migrations = ['001_accounts', '002_stock_transfers', '003_officer_setup', '004_stock_postings', '005_catalog_imports', '006_customers', '007_sales', '008_mobile_offline_sync', '009_credit_recovery', '010_units_and_product_management', '011_categories_and_officer_locations', '012_login_rate_limiting', '013_company_settings', '014_stock_return_to_warehouse'];
+    const migrations = ['001_accounts', '002_stock_transfers', '003_officer_setup', '004_stock_postings', '005_catalog_imports', '006_customers', '007_sales', '008_mobile_offline_sync', '009_credit_recovery', '010_units_and_product_management', '011_categories_and_officer_locations', '012_login_rate_limiting', '013_company_settings', '014_stock_return_to_warehouse', '015_customer_code_and_edit'];
     try {
       const [{ rows: appliedRows }, { rowCount: adminCount }] = await Promise.all([
         this.pool.query<{ version: string }>('SELECT version FROM stockline_migrations'),

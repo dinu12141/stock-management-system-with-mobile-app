@@ -13,11 +13,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -26,6 +29,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AddShoppingCart
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Storefront
@@ -45,6 +49,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -83,6 +88,7 @@ import com.stockline.fieldsales.ReceiptPrinterScreen
 import com.stockline.fieldsales.StocklineScreen
 import com.stockline.fieldsales.data.CredentialVault
 import com.stockline.fieldsales.data.StocklineDatabase
+import com.stockline.fieldsales.receipt.ReceiptFormatter
 import com.stockline.fieldsales.model.CustomerRecord
 import com.stockline.fieldsales.model.LocalCollectionRecord
 import com.stockline.fieldsales.model.LocalSaleRecord
@@ -125,6 +131,10 @@ fun StocklineApp() {
     var printerTestOpen by remember { mutableStateOf(false) }
     var printingSale by remember { mutableStateOf<LocalSaleRecord?>(null) }
     var printingCollection by remember { mutableStateOf<Pair<LocalCollectionRecord, Long>?>(null) }
+    var printingReportText by remember { mutableStateOf<String?>(null) }
+    var availableRoutes by remember { mutableStateOf<List<String>>(emptyList()) }
+    var activeRoute by remember { mutableStateOf<String?>(null) }
+    var showRoutePickerDialog by remember { mutableStateOf(false) }
     var profileSheetOpen by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
     var showSignOutConfirmDialog by remember { mutableStateOf(false) }
@@ -188,6 +198,8 @@ fun StocklineApp() {
                     database.getSalesForOfficer(active.officerId),
                     database.getCollectionsForOfficer(active.officerId),
                     database.getSyncSummary(active.officerId),
+                    database.getAvailableRoutes(),
+                    database.getActiveRoute(),
                 )
             } else {
                 listOf(active, printer)
@@ -207,12 +219,23 @@ fun StocklineApp() {
             @Suppress("UNCHECKED_CAST")
             collections = loaded[5] as List<LocalCollectionRecord>
             syncSummary = loaded[6] as SyncSummary
+            @Suppress("UNCHECKED_CAST")
+            val routesLoaded = loaded[7] as List<String>
+            val savedRoute = loaded[8] as String?
+            availableRoutes = routesLoaded
+            activeRoute = savedRoute
+            if (savedRoute == null && routesLoaded.isNotEmpty()) {
+                showRoutePickerDialog = true
+            }
         } else {
             stock = emptyList()
             customers = emptyList()
             sales = emptyList()
             collections = emptyList()
             syncSummary = SyncSummary()
+            availableRoutes = emptyList()
+            activeRoute = null
+            showRoutePickerDialog = false
         }
     }
 
@@ -279,6 +302,25 @@ fun StocklineApp() {
         return
     }
 
+    val activeReportText = printingReportText
+    if (activeReportText != null && currentSession != null) {
+        BackHandler {
+            printingReportText = null
+            reloadLocal()
+        }
+        ReceiptPrinterScreen(
+            receiptText = activeReportText,
+            officerName = currentSession.displayName,
+            sample = false,
+            saleId = null,
+            onBack = {
+                printingReportText = null
+                reloadLocal()
+            },
+        )
+        return
+    }
+
     if (currentSession == null) {
         SignInScreen(
             database = database,
@@ -336,7 +378,7 @@ fun StocklineApp() {
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Text(
-                                    text = currentSession.displayName,
+                                    text = if (!activeRoute.isNullOrBlank()) "${currentSession.displayName} · $activeRoute" else currentSession.displayName,
                                     style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
                                     color = Color(0xFFD0E2DA),
                                     maxLines = 1,
@@ -457,6 +499,11 @@ fun StocklineApp() {
         },
     ) { insets ->
         val tabStateHolder = rememberSaveableStateHolder()
+        val routeFilteredCustomers = remember(customers, activeRoute) {
+            val route = activeRoute?.trim().orEmpty()
+            if (route.isBlank()) customers
+            else customers.filter { it.area.trim().equals(route, ignoreCase = true) }
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -475,13 +522,22 @@ fun StocklineApp() {
 
                 AppTab.NEW_SALE -> NewSaleScreen(
                     stock = stock,
-                    customers = customers,
+                    customers = routeFilteredCustomers,
+                    activeRoute = activeRoute,
                     preselectedCustomer = preselectedCustomer,
                     onClearPreselectedCustomer = { preselectedCustomer = null },
-                    onRegisterCustomer = { id, shopName, ownerName, area, phone ->
+                    onRegisterCustomer = { id, shopName, ownerName, area, phone, customerCode ->
                         val created = withContext(Dispatchers.IO) {
                             runCatching {
-                                database.saveCustomerOffline(currentSession.officerId, id, shopName, ownerName, area, phone)
+                                database.saveCustomerOffline(
+                                    officerId = currentSession.officerId,
+                                    id = id,
+                                    shopName = shopName,
+                                    ownerName = ownerName,
+                                    area = area,
+                                    phone = phone,
+                                    customerCode = customerCode,
+                                )
                             }.getOrNull()
                         }
                         if (created != null) {
@@ -527,12 +583,21 @@ fun StocklineApp() {
                 )
 
                 AppTab.CUSTOMERS -> CustomersScreen(
-                    customers = customers,
-                    onRegisterCustomer = { id, shopName, ownerName, area, phone ->
+                    customers = routeFilteredCustomers,
+                    activeRoute = activeRoute,
+                    onRegisterCustomer = { id, shopName, ownerName, area, phone, customerCode ->
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
                                 runCatching {
-                                    database.saveCustomerOffline(currentSession.officerId, id, shopName, ownerName, area, phone)
+                                    database.saveCustomerOffline(
+                                        officerId = currentSession.officerId,
+                                        id = id,
+                                        shopName = shopName,
+                                        ownerName = ownerName,
+                                        area = area,
+                                        phone = phone,
+                                        customerCode = customerCode,
+                                    )
                                 }
                             }
                             if (result.isSuccess) {
@@ -606,6 +671,22 @@ fun StocklineApp() {
                     },
                     onPrintCollection = { collection, remaining ->
                         printingCollection = collection to remaining
+                    },
+                    onPrintReport = { reportSales ->
+                        scope.launch {
+                            val (profile, cols) = withContext(Dispatchers.IO) {
+                                database.getCompanyProfile() to (database.getSavedPrinter()?.paperColumns ?: 32)
+                            }
+                            printingReportText = ReceiptFormatter.formatSalesReport(
+                                sales = reportSales,
+                                officerName = currentSession.displayName,
+                                routeFilter = activeRoute.orEmpty(),
+                                columns = cols,
+                                companyName = profile.companyName,
+                                companyAddress = profile.address,
+                                companyPhone = profile.phone,
+                            )
+                        }
                     },
                     onOpenPrinterTest = { printerTestOpen = true },
                     onReauthenticate = { password, onDone ->
@@ -741,6 +822,58 @@ fun StocklineApp() {
                             fontWeight = FontWeight.SemiBold,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+
+                // Select Route / Location option
+                Surface(
+                    color = StocklineColors.CardWhite,
+                    border = BorderStroke(1.dp, StocklineColors.BorderSoft),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable {
+                            profileSheetOpen = false
+                            showRoutePickerDialog = true
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFFDDF5E6)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LocationOn,
+                                contentDescription = null,
+                                tint = StocklineColors.PrimaryGreen,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Active Route / Location",
+                                fontWeight = FontWeight.SemiBold,
+                                color = StocklineColors.ForestGreen,
+                            )
+                            Text(
+                                text = activeRoute?.takeIf { it.isNotBlank() } ?: "All Locations",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = StocklineColors.MutedText,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = StocklineColors.MutedText,
                         )
                     }
                 }
@@ -936,6 +1069,113 @@ fun StocklineApp() {
             },
             dismissButton = {
                 TextButton(onClick = { showSignOutConfirmDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    if (showRoutePickerDialog) {
+        val routeOptions = remember(availableRoutes, customers, currentSession.route) {
+            (availableRoutes +
+                listOf(currentSession.route) +
+                customers.map { it.area })
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .sorted()
+        }
+        var picked by remember(activeRoute) { mutableStateOf(activeRoute.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = {
+                showRoutePickerDialog = false
+                if (activeRoute == null) {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { database.setActiveRoute("") }
+                        reloadLocal()
+                    }
+                }
+            },
+            title = { Text("Select Route / Location") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "Choose today's route to show only shops in that location.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StocklineColors.MutedText,
+                    )
+                    Surface(
+                        color = if (picked.isBlank()) Color(0xFFDDF5E6) else StocklineColors.SurfaceBg,
+                        border = BorderStroke(1.dp, if (picked.isBlank()) StocklineColors.PrimaryGreen else StocklineColors.BorderSoft),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { picked = "" },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = picked.isBlank(), onClick = { picked = "" })
+                            Text("All Locations", fontWeight = FontWeight.SemiBold, color = StocklineColors.ForestGreen)
+                        }
+                    }
+                    routeOptions.forEach { routeName ->
+                        val selected = picked.equals(routeName, ignoreCase = true)
+                        Surface(
+                            color = if (selected) Color(0xFFDDF5E6) else StocklineColors.SurfaceBg,
+                            border = BorderStroke(1.dp, if (selected) StocklineColors.PrimaryGreen else StocklineColors.BorderSoft),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { picked = routeName },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = selected, onClick = { picked = routeName })
+                                Text(routeName, fontWeight = FontWeight.Medium, color = StocklineColors.ForestGreen)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRoutePickerDialog = false
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                database.setActiveRoute(picked)
+                            }
+                            reloadLocal()
+                        }
+                    },
+                ) {
+                    Text("Apply Route")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showRoutePickerDialog = false
+                        if (activeRoute == null) {
+                            scope.launch {
+                                withContext(Dispatchers.IO) { database.setActiveRoute("") }
+                                reloadLocal()
+                            }
+                        }
+                    },
+                ) {
                     Text("Cancel")
                 }
             },
