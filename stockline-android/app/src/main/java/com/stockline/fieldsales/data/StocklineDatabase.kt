@@ -138,7 +138,8 @@ class StocklineDatabase private constructor(context: Context) :
                 phone TEXT NOT NULL,
                 sync_status TEXT NOT NULL,
                 sync_error TEXT,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                route_name TEXT NOT NULL DEFAULT ''
             )
             """.trimIndent(),
         )
@@ -226,6 +227,11 @@ class StocklineDatabase private constructor(context: Context) :
         if (oldVersion < 3) {
             runCatching {
                 db.execSQL("ALTER TABLE customers ADD COLUMN customer_code TEXT NOT NULL DEFAULT ''")
+            }
+        }
+        if (oldVersion < 4) {
+            runCatching {
+                db.execSQL("ALTER TABLE customers ADD COLUMN route_name TEXT NOT NULL DEFAULT ''")
             }
         }
     }
@@ -518,7 +524,7 @@ class StocklineDatabase private constructor(context: Context) :
         val all = mutableListOf<CustomerRecord>()
         readableDatabase.rawQuery(
             """
-            SELECT id, officer_id, customer_code, shop_name, owner_name, area, phone, sync_status, sync_error, created_at
+            SELECT id, officer_id, customer_code, shop_name, owner_name, area, phone, sync_status, sync_error, created_at, route_name
             FROM customers
             WHERE officer_id = ?
             ORDER BY CASE WHEN sync_status = 'PENDING' THEN 0 ELSE 1 END, lower(shop_name), created_at DESC
@@ -537,6 +543,7 @@ class StocklineDatabase private constructor(context: Context) :
                     syncStatus = SyncStatus.fromStorage(cursor.getString(7)),
                     syncError = if (cursor.isNull(8)) null else cursor.getString(8),
                     createdAt = cursor.getString(9),
+                    routeName = cursor.getString(10),
                 )
                 if (q.isEmpty() ||
                     record.customerCode.lowercase().contains(q) ||
@@ -561,8 +568,10 @@ class StocklineDatabase private constructor(context: Context) :
         area: String,
         phone: String,
         customerCode: String = "",
+        routeName: String = "",
     ): CustomerRecord {
         val cleanCode = customerCode.trim().take(40)
+        val cleanRouteName = routeName.trim().take(100)
         val cleanShop = shopName.trim().take(100)
         val cleanOwner = ownerName.trim().take(100)
         val cleanArea = area.trim().take(100)
@@ -583,6 +592,7 @@ class StocklineDatabase private constructor(context: Context) :
                 put("sync_status", SyncStatus.PENDING.name)
                 putNull("sync_error")
                 put("created_at", now)
+                put("route_name", cleanRouteName)
             }
             db.insertWithOnConflict("customers", null, values, SQLiteDatabase.CONFLICT_IGNORE)
         }
@@ -597,6 +607,7 @@ class StocklineDatabase private constructor(context: Context) :
             syncStatus = SyncStatus.PENDING,
             syncError = null,
             createdAt = now,
+            routeName = cleanRouteName,
         )
     }
 
@@ -1060,6 +1071,7 @@ class StocklineDatabase private constructor(context: Context) :
                 put("sync_status", SyncStatus.SYNCED.name)
                 putNull("sync_error")
                 put("created_at", customer.createdAt)
+                put("route_name", customer.routeName)
             }
             db.insertWithOnConflict("customers", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         }
@@ -1214,7 +1226,7 @@ class StocklineDatabase private constructor(context: Context) :
     private fun getCustomerByIdInDb(db: SQLiteDatabase, customerId: String, officerId: String): CustomerRecord? {
         db.rawQuery(
             """
-            SELECT id, officer_id, customer_code, shop_name, owner_name, area, phone, sync_status, sync_error, created_at
+            SELECT id, officer_id, customer_code, shop_name, owner_name, area, phone, sync_status, sync_error, created_at, route_name
             FROM customers WHERE id = ? AND officer_id = ?
             """.trimIndent(),
             arrayOf(customerId, officerId),
@@ -1231,6 +1243,7 @@ class StocklineDatabase private constructor(context: Context) :
                 syncStatus = SyncStatus.fromStorage(cursor.getString(7)),
                 syncError = if (cursor.isNull(8)) null else cursor.getString(8),
                 createdAt = cursor.getString(9),
+                routeName = cursor.getString(10),
             )
         }
     }
@@ -1394,7 +1407,7 @@ class StocklineDatabase private constructor(context: Context) :
 
     companion object {
         private const val DB_NAME = "stockline_field_sales.db"
-        private const val DB_VERSION = 3
+        private const val DB_VERSION = 4
         private const val KEY_CURRENT_OFFICER_ID = "current_officer_id"
         private const val KEY_AVAILABLE_ROUTES = "available_routes"
         private const val KEY_ACTIVE_ROUTE = "active_route"

@@ -540,7 +540,8 @@ fun StocklineApp() {
                     .filter { it.length >= 4 }
                 customers.filter { customer ->
                     val area = customer.area.trim()
-                    area.equals(route, ignoreCase = true) ||
+                    customer.routeName.trim().equals(route, ignoreCase = true) ||
+                        area.equals(route, ignoreCase = true) ||
                         tokens.any { token -> area.contains(token, ignoreCase = true) }
                 }
             }
@@ -578,6 +579,7 @@ fun StocklineApp() {
                                     area = area,
                                     phone = phone,
                                     customerCode = customerCode,
+                                    routeName = activeRoute.orEmpty(),
                                 )
                             }.getOrNull()
                         }
@@ -638,6 +640,7 @@ fun StocklineApp() {
                                         area = area,
                                         phone = phone,
                                         customerCode = customerCode,
+                                        routeName = activeRoute.orEmpty(),
                                     )
                                 }
                             }

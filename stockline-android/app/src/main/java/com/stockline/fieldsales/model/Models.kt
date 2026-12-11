@@ -80,6 +80,7 @@ data class CustomerRecord(
     val syncStatus: SyncStatus,
     val syncError: String?,
     val createdAt: String,
+    val routeName: String = "",
 )
 
 data class SaleLineRecord(

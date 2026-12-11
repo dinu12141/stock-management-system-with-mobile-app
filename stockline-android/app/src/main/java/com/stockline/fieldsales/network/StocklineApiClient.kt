@@ -310,6 +310,7 @@ object StocklineApiClient {
                 syncStatus = SyncStatus.SYNCED,
                 syncError = null,
                 createdAt = obj.optString("createdAt", ""),
+                routeName = obj.optString("routeName", ""),
             )
         }
 
