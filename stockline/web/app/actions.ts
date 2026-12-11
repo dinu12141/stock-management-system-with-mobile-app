@@ -425,3 +425,18 @@ export async function updateCustomerAction(
     return errorState(error);
   }
 }
+
+export async function deleteCustomerAction(customerId: string): Promise<{ error: string }> {
+  const { token } = await requireAdminSession();
+  try {
+    await apiRequest(`customers/${encodeURIComponent(customerId)}`, {
+      method: "DELETE",
+      token,
+    });
+    revalidatePath("/customers");
+    revalidatePath("/sales");
+    return { error: "" };
+  } catch (error) {
+    return errorState(error);
+  }
+}

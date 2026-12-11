@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { updateCustomerAction } from "../actions";
+import { useRouter } from "next/navigation";
+import { deleteCustomerAction, updateCustomerAction } from "../actions";
 
 export type EditableCustomer = {
   id: string;
@@ -13,7 +14,9 @@ export type EditableCustomer = {
 };
 
 export function CustomerRowActions({ customer }: { customer: EditableCustomer }) {
+  const router = useRouter();
   const [editing, setEditing] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [customerCode, setCustomerCode] = useState(customer.customerCode ?? "");
   const [shopName, setShopName] = useState(customer.shopName);
   const [ownerName, setOwnerName] = useState(customer.ownerName);
@@ -24,17 +27,67 @@ export function CustomerRowActions({ customer }: { customer: EditableCustomer })
 
   return (
     <div className="product-actions-cell">
-      <button
-        type="button"
-        className="secondary btn-compact"
-        disabled={pending}
-        onClick={() => {
-          setEditing((v) => !v);
-          setError("");
-        }}
-      >
-        {editing ? "Close" : "Edit"}
-      </button>
+      <div className="form-controls">
+        <button
+          type="button"
+          className="secondary btn-compact"
+          disabled={pending}
+          onClick={() => {
+            setEditing((v) => !v);
+            setConfirmingDelete(false);
+            setError("");
+          }}
+        >
+          {editing ? "Close" : "Edit"}
+        </button>
+        {!confirmingDelete ? (
+          <button
+            type="button"
+            className="danger btn-compact"
+            disabled={pending}
+            onClick={() => {
+              setConfirmingDelete(true);
+              setEditing(false);
+              setError("");
+            }}
+          >
+            Delete
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="danger btn-compact"
+              disabled={pending}
+              onClick={() => {
+                setError("");
+                startTransition(async () => {
+                  const res = await deleteCustomerAction(customer.id);
+                  if (res.error) setError(res.error);
+                  else {
+                    setConfirmingDelete(false);
+                    router.refresh();
+                  }
+                });
+              }}
+            >
+              {pending ? "Deleting…" : "Confirm"}
+            </button>
+            <button
+              type="button"
+              className="secondary btn-compact"
+              disabled={pending}
+              onClick={() => {
+                setConfirmingDelete(false);
+                setError("");
+              }}
+            >
+              Cancel
+            </button>
+          </>
+        )}
+      </div>
+      {!editing && error && <p className="stock-line-error">{error}</p>}
 
       {editing && (
         <div className="card inline-edit-panel">
@@ -78,7 +131,10 @@ export function CustomerRowActions({ customer }: { customer: EditableCustomer })
                     phone: phone.trim(),
                   });
                   if (res.error) setError(res.error);
-                  else setEditing(false);
+                  else {
+                    setEditing(false);
+                    router.refresh();
+                  }
                 });
               }}
             >

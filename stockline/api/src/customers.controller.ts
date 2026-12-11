@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, Header, Headers, Param, Patch, Post, Query } from '@nestjs/common';
 import { AccountsService } from './accounts.service';
 import { DatabaseService } from './database.service';
 
@@ -103,6 +103,27 @@ export class CustomersController {
     `, [id, customerCode, shopName, ownerName, area, phone]);
     if (!updated) throw new BadRequestException('Customer not found.');
     return updated;
+  }
+
+  @Delete(':id')
+  @Header('Cache-Control', 'no-store')
+  async remove(
+    @Headers('authorization') authorization: string | undefined,
+    @Param('id') id: string,
+  ) {
+    const account = await this.accounts.currentAccount(authorization);
+    if (account.role !== 'admin') throw new ForbiddenException('Admin access required.');
+    if (!uuid.test(id)) throw new BadRequestException('Invalid customer ID.');
+    const { rows: [invoiceRef] } = await this.database.pool.query<{ count: string }>(
+      'SELECT COUNT(*)::text AS count FROM invoices WHERE customer_id = $1',
+      [id],
+    );
+    if (Number(invoiceRef?.count ?? 0) > 0) {
+      throw new ConflictException('Cannot delete a customer with existing invoices.');
+    }
+    const deleted = await this.database.pool.query('DELETE FROM customers WHERE id = $1 RETURNING id', [id]);
+    if (!deleted.rowCount) throw new BadRequestException('Customer not found.');
+    return { id };
   }
 
   private text(value: unknown) {
