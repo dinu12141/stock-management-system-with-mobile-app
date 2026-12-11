@@ -178,7 +178,7 @@ fun StocklineApp() {
         val active = session ?: return@LaunchedEffect
         if (!syncState.isOnline || active.sessionExpired) return@LaunchedEffect
         while (true) {
-            delay(25_000L)
+            delay(10_000L)
             if (SyncCoordinator.state.value.isOnline && session != null) {
                 SyncCoordinator.syncNow(context)
             }

@@ -1046,6 +1046,18 @@ class StocklineDatabase private constructor(context: Context) :
     }
 
     private fun mergeCustomersInDb(db: SQLiteDatabase, officerId: String, serverCustomers: List<CustomerRecord>) {
+        val serverIds = serverCustomers.map { it.id }.toSet()
+        db.rawQuery(
+            "SELECT id FROM customers WHERE officer_id = ? AND sync_status = ?",
+            arrayOf(officerId, SyncStatus.SYNCED.name),
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val localId = cursor.getString(0)
+                if (localId !in serverIds) {
+                    db.delete("customers", "id = ?", arrayOf(localId))
+                }
+            }
+        }
         for (customer in serverCustomers) {
             val localStatus = queryString(
                 db,
@@ -1060,11 +1072,6 @@ class StocklineDatabase private constructor(context: Context) :
                 "SELECT customer_code FROM customers WHERE id = ?",
                 arrayOf(customer.id),
             )
-            val existingRoute = queryString(
-                db,
-                "SELECT route_name FROM customers WHERE id = ?",
-                arrayOf(customer.id),
-            )
             val values = ContentValues().apply {
                 put("id", customer.id)
                 put("officer_id", officerId)
@@ -1076,7 +1083,7 @@ class StocklineDatabase private constructor(context: Context) :
                 put("sync_status", SyncStatus.SYNCED.name)
                 putNull("sync_error")
                 put("created_at", customer.createdAt)
-                put("route_name", customer.routeName.ifBlank { existingRoute.orEmpty() })
+                put("route_name", customer.routeName)
             }
             db.insertWithOnConflict("customers", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         }
