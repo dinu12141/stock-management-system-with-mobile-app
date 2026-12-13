@@ -81,7 +81,27 @@ data class CustomerRecord(
     val syncError: String?,
     val createdAt: String,
     val routeName: String = "",
-)
+) {
+    companion object {
+        val CODE_ORDER: Comparator<CustomerRecord> = Comparator { a, b ->
+            val aCode = a.customerCode.trim()
+            val bCode = b.customerCode.trim()
+            val aHas = aCode.isNotEmpty()
+            val bHas = bCode.isNotEmpty()
+            if (aHas != bHas) return@Comparator if (aHas) -1 else 1
+            val aNum = aCode.filter(Char::isDigit).toLongOrNull()
+            val bNum = bCode.filter(Char::isDigit).toLongOrNull()
+            if (aNum != null && bNum != null && aNum != bNum) {
+                return@Comparator aNum.compareTo(bNum)
+            }
+            if (aNum != null && bNum == null) return@Comparator -1
+            if (aNum == null && bNum != null) return@Comparator 1
+            val codeCmp = aCode.lowercase().compareTo(bCode.lowercase())
+            if (codeCmp != 0) return@Comparator codeCmp
+            a.shopName.lowercase().compareTo(b.shopName.lowercase())
+        }
+    }
+}
 
 data class SaleLineRecord(
     val sku: String,

@@ -32,7 +32,17 @@ export class CustomersController {
         OR ($2 <> '' AND strpos(regexp_replace(c.phone, '[^0-9]', '', 'g'), $2) > 0))
       AND ($3 = '' OR c.area = $3) AND ($4 = '' OR c.officer_id::text = $4)
       AND ($6 = '' OR lower(COALESCE(c.route_name, '')) = lower($6))
-      ORDER BY c.created_at DESC, c.id LIMIT 25 OFFSET $5
+      ORDER BY
+        CASE WHEN COALESCE(trim(c.customer_code), '') <> '' THEN 0 ELSE 1 END,
+        CASE WHEN regexp_replace(COALESCE(c.customer_code, ''), '[^0-9]', '', 'g') ~ '^[0-9]{1,15}$'
+          THEN regexp_replace(COALESCE(c.customer_code, ''), '[^0-9]', '', 'g')::bigint
+          ELSE 9223372036854775807
+        END ASC,
+        lower(COALESCE(c.customer_code, '')) ASC,
+        lower(c.shop_name) ASC,
+        c.created_at ASC,
+        c.id
+      LIMIT 25 OFFSET $5
     `, [q, /^[+0-9(). -]+$/.test(q) ? q.replace(/\D/g, '') : '', area, officer, (page - 1) * 25, route]);
     return { customers: result.rows, page, total: Number(result.rows[0]?.total ?? 0) };
   }

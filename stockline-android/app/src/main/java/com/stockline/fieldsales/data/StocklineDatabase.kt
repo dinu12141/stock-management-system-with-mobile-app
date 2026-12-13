@@ -556,7 +556,7 @@ class StocklineDatabase private constructor(context: Context) :
                 }
             }
         }
-        return all
+        return all.sortedWith(CustomerRecord.CODE_ORDER)
     }
 
     @Synchronized

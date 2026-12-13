@@ -164,7 +164,7 @@ fun NewSaleScreen(
                 }
             }
         }
-        list.take(8)
+        list.take(100)
     }
 
     val selectedLines = remember(billableProducts, quantities) {

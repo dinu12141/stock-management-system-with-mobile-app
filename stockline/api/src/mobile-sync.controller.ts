@@ -350,7 +350,15 @@ export class MobileSyncController {
       FROM customers c
       JOIN accounts a ON a.id = c.officer_id
       LEFT JOIN sales_routes r ON r.id = a.route_id
-      ORDER BY (c.officer_id = $1) DESC, lower(c.shop_name), c.created_at DESC
+      ORDER BY
+        CASE WHEN COALESCE(trim(c.customer_code), '') <> '' THEN 0 ELSE 1 END,
+        CASE WHEN regexp_replace(COALESCE(c.customer_code, ''), '[^0-9]', '', 'g') ~ '^[0-9]{1,15}$'
+          THEN regexp_replace(COALESCE(c.customer_code, ''), '[^0-9]', '', 'g')::bigint
+          ELSE 9223372036854775807
+        END ASC,
+        lower(COALESCE(c.customer_code, '')) ASC,
+        lower(c.shop_name) ASC,
+        c.created_at ASC
       LIMIT 5000
     `, [officerId]);
     return rows;

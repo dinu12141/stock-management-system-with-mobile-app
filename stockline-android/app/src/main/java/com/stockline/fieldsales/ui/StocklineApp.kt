@@ -531,13 +531,14 @@ fun StocklineApp() {
         val tabStateHolder = rememberSaveableStateHolder()
         val routeFilteredCustomers = remember(customers, activeRoute) {
             val route = activeRoute?.trim().orEmpty()
-            if (route.isBlank()) {
+            val list = if (route.isBlank()) {
                 customers
             } else {
                 customers.filter { customer ->
                     customer.routeName.trim().equals(route, ignoreCase = true)
                 }
             }
+            list.sortedWith(CustomerRecord.CODE_ORDER)
         }
         Box(
             modifier = Modifier
