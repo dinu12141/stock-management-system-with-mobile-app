@@ -86,7 +86,7 @@ export class MobileSyncController {
 
       const profile = await this.officerProfile(officer, client);
       const stock = await this.loadOfficerStock(officer.id, client);
-      const customers = await this.loadOfficerCustomers(officer.id, client);
+      const customers = await this.loadOfficerCustomers(client);
       const recentInvoices = await this.loadRecentInvoices(officer.id, client);
       const conflicts = await this.loadConflicts(officer, client);
       const company = await this.loadCompanySettings(client);
@@ -204,7 +204,7 @@ export class MobileSyncController {
       this.loadCompanySettings(),
       this.loadRoutes(),
       this.loadOfficerStock(officer.id),
-      this.loadOfficerCustomers(officer.id),
+      this.loadOfficerCustomers(),
       this.loadRecentInvoices(officer.id),
       this.loadConflicts(officer),
     ]);
@@ -341,7 +341,7 @@ export class MobileSyncController {
     return rows.map((r) => r.name);
   }
 
-  private async loadOfficerCustomers(officerId: string, db: Pick<PoolClient, 'query'> = this.database.pool) {
+  private async loadOfficerCustomers(db: Pick<PoolClient, 'query'> = this.database.pool) {
     const { rows } = await db.query(`
       SELECT c.id, COALESCE(c.customer_code, '') AS "customerCode", c.shop_name AS "shopName",
         c.owner_name AS "ownerName", c.area, c.phone,
@@ -360,7 +360,7 @@ export class MobileSyncController {
         lower(c.shop_name) ASC,
         c.created_at ASC
       LIMIT 5000
-    `, [officerId]);
+    `);
     return rows;
   }
 
