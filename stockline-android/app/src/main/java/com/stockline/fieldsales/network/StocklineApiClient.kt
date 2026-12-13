@@ -390,7 +390,7 @@ object StocklineApiClient {
         method: String,
         token: String? = null,
         body: JSONObject? = null,
-        timeoutMs: Int = 10_000,
+        timeoutMs: Int = 30_000,
     ): JSONObject {
         if (baseUrl.isBlank()) throw IOException("API URL is missing.")
         val connection = openConnection("$baseUrl/$route", method, token, timeoutMs)
@@ -427,11 +427,11 @@ object StocklineApiClient {
         }
     }
 
-    private fun openConnection(url: String, method: String, token: String?, timeoutMs: Int = 10_000): HttpURLConnection =
+    private fun openConnection(url: String, method: String, token: String?, timeoutMs: Int = 30_000): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             instanceFollowRedirects = false
-            connectTimeout = timeoutMs
+            connectTimeout = minOf(timeoutMs, 15_000)
             readTimeout = timeoutMs
             if (!token.isNullOrBlank()) {
                 setRequestProperty("Authorization", "Bearer $token")

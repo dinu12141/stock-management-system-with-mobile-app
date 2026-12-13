@@ -82,6 +82,7 @@ import com.stockline.fieldsales.R
 import com.stockline.fieldsales.data.CredentialVault
 import com.stockline.fieldsales.data.StocklineDatabase
 import com.stockline.fieldsales.network.ApiRejectedException
+import com.stockline.fieldsales.network.SessionExpiredApiException
 import com.stockline.fieldsales.network.StocklineApiClient
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -432,8 +433,15 @@ fun SignInScreen(
                                         onSignedIn()
                                     } catch (error: ApiRejectedException) {
                                         errorMessage = error.message
-                                    } catch (_: IOException) {
-                                        errorMessage = "Could not reach Cosmo Stock API ($activeUrl). Check your connection."
+                                    } catch (error: SessionExpiredApiException) {
+                                        errorMessage = error.message?.takeIf { it.isNotBlank() }
+                                            ?: "Invalid username or password."
+                                    } catch (error: IOException) {
+                                        errorMessage = if (error.message?.startsWith("Server unavailable") == true) {
+                                            error.message
+                                        } else {
+                                            "Could not reach Cosmo Stock API ($activeUrl). Check your connection."
+                                        }
                                     } catch (_: JSONException) {
                                         errorMessage = "Unexpected response from Cosmo Stock server."
                                     } finally {
